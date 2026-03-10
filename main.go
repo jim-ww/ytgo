@@ -1,51 +1,52 @@
+// Command ytgo is a terminal client for searching and playing YouTube videos.
 package main
 
 import (
-	"log"
-
-	tea "charm.land/bubbletea/v2"
-	"github.com/jim-ww/ytgo/internal/config"
-	"github.com/jim-ww/ytgo/internal/player"
-	"github.com/jim-ww/ytgo/internal/renderer"
-	"github.com/jim-ww/ytgo/internal/rpc"
-	"github.com/jim-ww/ytgo/internal/scraper"
-	"github.com/jim-ww/ytgo/internal/store"
-	"github.com/jim-ww/ytgo/internal/ui"
+	"context"
+	"flag"
+	"fmt"
+	"os"
+	"os/exec"
+	"os/signal"
+	"strings"
+	"syscall"
 )
 
 func main() {
-	cfg, err := config.Load()
+	if err := run(); err != nil {
+		fmt.Fprintln(os.Stderr, "ytgo:", err)
+		os.Exit(1)
+	}
+}
+
+func run() error {
+	configPath := flag.String("config", "", "path to the config `file` (default "+defaultConfigPath()+")")
+	terminalVideo := flag.Bool("t", false, "play video inside the terminal")
+	flag.Usage = func() {
+		fmt.Fprintf(flag.CommandLine.Output(), "Usage: ytgo [flags] [search query]\n\n")
+		flag.PrintDefaults()
+	}
+	flag.Parse()
+
+	cfg, err := loadConfig(*configPath)
 	if err != nil {
-		log.Fatal("failed to load config:", err)
+		return err
+	}
+	if *terminalVideo {
+		cfg.TerminalVideo = true
 	}
 
-	client, err := rpc.NewClient(cfg.SocketPath, false)
+	if _, err := exec.LookPath("mpv"); err != nil {
+		return fmt.Errorf("mpv is required for playback: %w", err)
+	}
+
+	library, err := openLibrary(cfg.DataPath)
 	if err != nil {
-		// first instance -> start server
-		go func() {
-			if err := rpc.StartServer(cfg.SocketPath); err != nil {
-				log.Fatal(err)
-			}
-		}()
-		client, err = rpc.NewClient(cfg.SocketPath, true) // connect
-		if err != nil {
-			log.Fatal(err)
-		}
+		return err
 	}
 
-	store, err := store.NewJSONStore(cfg)
-	if err != nil {
-		log.Fatal(err)
-	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
 
-	scraper := scraper.NewYouTubeSearcher()
-	videoPlayer := player.NewMpvPlayer(cfg.TerminalVideo)
-	imgRenderer := renderer.SixelRenderer{}
-
-	p := tea.NewProgram(ui.NewRootModel(cfg, client, store, scraper, videoPlayer, imgRenderer))
-	ui.SetProgram(p)
-
-	if _, err := p.Run(); err != nil {
-		log.Fatal(err)
-	}
+	return newApp(cfg, library).run(ctx, strings.Join(flag.Args(), " "))
 }

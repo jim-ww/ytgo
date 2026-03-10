@@ -1,0 +1,332 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+	"regexp"
+	"strings"
+	"time"
+)
+
+const (
+	youtubeAPI    = "https://www.youtube.com/youtubei/v1"
+	clientVersion = "2.20261222.00.00"
+
+	// Opaque filters understood by the API.
+	paramsVideosOnly = "EgIQAQ=="
+	paramsVideosTab  = "EgZ2aWRlb3PyBgQKAjoA"
+)
+
+type video struct {
+	ID        string `json:"id"`
+	Title     string `json:"title"`
+	Channel   string `json:"channel"`
+	ChannelID string `json:"channel_id"`
+	Duration  string `json:"duration"`
+	Views     string `json:"views"`
+	Published string `json:"published"`
+	Thumbnail string `json:"thumbnail"`
+}
+
+func (v video) url() string { return "https://www.youtube.com/watch?v=" + v.ID }
+
+// page is one batch of results. next continues the listing and is empty on
+// the last page.
+type page struct {
+	videos []video
+	next   string
+}
+
+// youtube talks to the JSON API behind the YouTube website.
+type youtube struct {
+	baseURL string
+	client  *http.Client
+}
+
+func newYouTube() *youtube {
+	return &youtube{baseURL: youtubeAPI, client: &http.Client{Timeout: 15 * time.Second}}
+}
+
+// search returns videos matching query. A non-empty token fetches a later page.
+func (y *youtube) search(ctx context.Context, query, token string) (page, error) {
+	if token != "" {
+		return y.call(ctx, "search", map[string]any{"continuation": token})
+	}
+	return y.call(ctx, "search", map[string]any{"query": query, "params": paramsVideosOnly})
+}
+
+// channelVideos returns the uploads of a channel, newest first.
+func (y *youtube) channelVideos(ctx context.Context, id, name, token string) (page, error) {
+	req := map[string]any{"browseId": id, "params": paramsVideosTab}
+	if token != "" {
+		req = map[string]any{"continuation": token}
+	}
+	p, err := y.call(ctx, "browse", req)
+	for i := range p.videos {
+		p.videos[i].Channel, p.videos[i].ChannelID = name, id
+	}
+	return p, err
+}
+
+func (y *youtube) call(ctx context.Context, endpoint string, body map[string]any) (page, error) {
+	body["context"] = map[string]any{"client": map[string]string{
+		"clientName":    "WEB",
+		"clientVersion": clientVersion,
+		"hl":            "en",
+		"gl":            "US",
+	}}
+	data, err := json.Marshal(body)
+	if err != nil {
+		return page{}, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, y.baseURL+"/"+endpoint+"?prettyPrint=false", bytes.NewReader(data))
+	if err != nil {
+		return page{}, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := y.client.Do(req)
+	if err != nil {
+		if urlErr, ok := errors.AsType[*url.Error](err); ok {
+			err = urlErr.Err // the URL is only noise to the user
+		}
+		return page{}, fmt.Errorf("youtube: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return page{}, fmt.Errorf("youtube: %s", resp.Status)
+	}
+
+	var r response
+	if err := json.NewDecoder(resp.Body).Decode(&r); err != nil {
+		return page{}, fmt.Errorf("youtube: decode response: %w", err)
+	}
+	return r.page(), nil
+}
+
+// The types below mirror the parts of the API responses that hold videos.
+
+type response struct {
+	Contents struct {
+		Search struct {
+			PrimaryContents struct {
+				SectionListRenderer struct {
+					Contents []item `json:"contents"`
+				} `json:"sectionListRenderer"`
+			} `json:"primaryContents"`
+		} `json:"twoColumnSearchResultsRenderer"`
+		Browse struct {
+			Tabs []struct {
+				TabRenderer struct {
+					Content struct {
+						RichGridRenderer struct {
+							Contents []item `json:"contents"`
+						} `json:"richGridRenderer"`
+					} `json:"content"`
+				} `json:"tabRenderer"`
+			} `json:"tabs"`
+		} `json:"twoColumnBrowseResultsRenderer"`
+	} `json:"contents"`
+	// Later pages arrive as commands in search and as actions in browse.
+	Commands []appendItems `json:"onResponseReceivedCommands"`
+	Actions  []appendItems `json:"onResponseReceivedActions"`
+}
+
+type appendItems struct {
+	Action struct {
+		Items []item `json:"continuationItems"`
+	} `json:"appendContinuationItemsAction"`
+}
+
+func (r *response) page() page {
+	var p page
+	p.add(r.Contents.Search.PrimaryContents.SectionListRenderer.Contents)
+	for _, tab := range r.Contents.Browse.Tabs {
+		p.add(tab.TabRenderer.Content.RichGridRenderer.Contents)
+	}
+	for _, c := range append(r.Commands, r.Actions...) {
+		p.add(c.Action.Items)
+	}
+	return p
+}
+
+// item is a list entry, of which exactly one field is set.
+type item struct {
+	Section *struct {
+		Contents []item `json:"contents"`
+	} `json:"itemSectionRenderer"`
+	Rich *struct {
+		Content item `json:"content"`
+	} `json:"richItemRenderer"`
+	Continuation *struct {
+		Endpoint struct {
+			Command struct {
+				Token string `json:"token"`
+			} `json:"continuationCommand"`
+		} `json:"continuationEndpoint"`
+	} `json:"continuationItemRenderer"`
+	Video  *videoRenderer `json:"videoRenderer"`
+	Lockup *lockup        `json:"lockupViewModel"`
+}
+
+func (p *page) add(items []item) {
+	for _, it := range items {
+		switch {
+		case it.Section != nil:
+			p.add(it.Section.Contents)
+		case it.Rich != nil:
+			p.add([]item{it.Rich.Content})
+		case it.Continuation != nil:
+			p.next = it.Continuation.Endpoint.Command.Token
+		case it.Video != nil:
+			p.addVideo(it.Video.video())
+		case it.Lockup != nil && it.Lockup.Type == "LOCKUP_CONTENT_TYPE_VIDEO":
+			p.addVideo(it.Lockup.video())
+		}
+	}
+}
+
+var videoID = regexp.MustCompile(`^[\w-]{11}$`)
+
+// addVideo drops entries with malformed IDs, which end up in file names and
+// mpv arguments.
+func (p *page) addVideo(v video) {
+	if videoID.MatchString(v.ID) {
+		p.videos = append(p.videos, v)
+	}
+}
+
+// text is a string, given either whole or as a series of runs.
+type text struct {
+	Simple string `json:"simpleText"`
+	Runs   []struct {
+		Text     string `json:"text"`
+		Endpoint struct {
+			Browse struct {
+				ID string `json:"browseId"`
+			} `json:"browseEndpoint"`
+		} `json:"navigationEndpoint"`
+	} `json:"runs"`
+}
+
+func (t text) String() string {
+	var b strings.Builder
+	b.WriteString(t.Simple)
+	for _, r := range t.Runs {
+		b.WriteString(r.Text)
+	}
+	return b.String()
+}
+
+type images []struct {
+	URL string `json:"url"`
+}
+
+// largest returns the last URL, as sizes are listed in ascending order.
+func (i images) largest() string {
+	if len(i) == 0 {
+		return ""
+	}
+	return i[len(i)-1].URL
+}
+
+// videoRenderer is a video as found in search results.
+type videoRenderer struct {
+	ID        string `json:"videoId"`
+	Title     text   `json:"title"`
+	Channel   text   `json:"longBylineText"`
+	Length    text   `json:"lengthText"`
+	Views     text   `json:"viewCountText"`
+	Published text   `json:"publishedTimeText"`
+	Thumbnail struct {
+		Images images `json:"thumbnails"`
+	} `json:"thumbnail"`
+}
+
+func (r *videoRenderer) video() video {
+	v := video{
+		ID:        r.ID,
+		Title:     r.Title.String(),
+		Channel:   r.Channel.String(),
+		Duration:  r.Length.String(),
+		Views:     r.Views.String(),
+		Published: r.Published.String(),
+		Thumbnail: r.Thumbnail.Images.largest(),
+	}
+	if len(r.Channel.Runs) > 0 {
+		v.ChannelID = r.Channel.Runs[0].Endpoint.Browse.ID
+	}
+	return v
+}
+
+// lockup is a video as found on channel pages.
+type lockup struct {
+	ID    string `json:"contentId"`
+	Type  string `json:"contentType"`
+	Image struct {
+		Thumbnail struct {
+			Image struct {
+				Sources images `json:"sources"`
+			} `json:"image"`
+			Overlays []struct {
+				Bottom struct {
+					Badges []struct {
+						Badge struct {
+							Text string `json:"text"`
+						} `json:"thumbnailBadgeViewModel"`
+					} `json:"badges"`
+				} `json:"thumbnailBottomOverlayViewModel"`
+			} `json:"overlays"`
+		} `json:"thumbnailViewModel"`
+	} `json:"contentImage"`
+	Metadata struct {
+		Model struct {
+			Title    content `json:"title"`
+			Metadata struct {
+				Model struct {
+					Rows []struct {
+						Parts []struct {
+							Text content `json:"text"`
+						} `json:"metadataParts"`
+					} `json:"metadataRows"`
+				} `json:"contentMetadataViewModel"`
+			} `json:"metadata"`
+		} `json:"lockupMetadataViewModel"`
+	} `json:"metadata"`
+}
+
+type content struct {
+	Content string `json:"content"`
+}
+
+func (l *lockup) video() video {
+	v := video{
+		ID:        l.ID,
+		Title:     l.Metadata.Model.Title.Content,
+		Thumbnail: l.Image.Thumbnail.Image.Sources.largest(),
+	}
+	for _, o := range l.Image.Thumbnail.Overlays {
+		for _, b := range o.Bottom.Badges {
+			v.Duration = b.Badge.Text
+		}
+	}
+	// The last row reads "13K", "2y ago".
+	if rows := l.Metadata.Model.Metadata.Model.Rows; len(rows) > 0 {
+		parts := rows[len(rows)-1].Parts
+		if len(parts) > 0 {
+			v.Views = parts[0].Text.Content
+			if v.Views != "" && !strings.Contains(v.Views, " ") {
+				v.Views += " views"
+			}
+		}
+		if len(parts) > 1 {
+			v.Published = parts[1].Text.Content
+		}
+	}
+	return v
+}

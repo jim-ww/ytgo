@@ -1,0 +1,398 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/clipperhouse/displaywidth"
+	"github.com/gdamore/tcell/v3"
+	"github.com/gdamore/tcell/v3/color"
+)
+
+// Rows of the screen, from the top. The status and key hints take the last two.
+const (
+	tabRow   = 0
+	inputRow = 1
+	listTop  = 3
+
+	itemHeight      = 2
+	minPreviewWidth = 90 // narrower screens show only the list
+)
+
+// The colors come from the terminal's palette to follow its theme.
+var (
+	styleText     = tcell.StyleDefault
+	styleBold     = styleText.Bold(true)
+	styleDim      = styleText.Dim(true)
+	styleAccent   = styleText.Foreground(color.XTerm4)
+	styleSelected = styleAccent.Bold(true)
+	styleSaved    = styleText.Foreground(color.XTerm3)
+	styleActive   = styleSelected.Reverse(true)
+)
+
+var helpKeys = [][2]string{
+	{"enter", "play video"},
+	{"a", "play audio only"},
+	{"x", "stop playback"},
+	{"w", "add to or remove from watch later"},
+	{"c", "open channel"},
+	{"y", "copy link"},
+	{"d", "remove from history or watch later"},
+	{"", ""},
+	{"/", "search, or filter outside the search tab"},
+	{"esc", "clear filter, close channel"},
+	{"tab, 1-4", "switch tab"},
+	{"j k ↓ ↑", "move"},
+	{"ctrl+d ctrl+u", "move half a page"},
+	{"g G", "go to first, last"},
+	{"ctrl+l", "redraw"},
+	{"q", "quit"},
+}
+
+type layout struct {
+	width, height int
+	rows          int // videos that fit into the list
+	listWidth     int
+	previewLeft   int
+	previewWidth  int // 0 if hidden
+}
+
+func (a *app) layout() layout {
+	w, h := a.screen.Size()
+	lay := layout{width: w, height: h, listWidth: w, rows: max(1, (h-listTop-3)/itemHeight)}
+	if w >= minPreviewWidth {
+		lay.previewWidth = w * 2 / 5
+		lay.previewLeft = w - lay.previewWidth - 1
+		lay.listWidth = lay.previewLeft - 2
+	}
+	return lay
+}
+
+// draw brings the screen up to date with the state of a.
+func (a *app) draw() {
+	lay := a.layout()
+	a.screen.Clear()
+	a.screen.HideCursor()
+
+	a.drawTabs(lay)
+	var thumb thumbnail
+	if a.help {
+		a.drawHelp(lay)
+	} else {
+		a.drawInput(lay)
+		a.drawList(lay)
+		if v, ok := a.tab.current(); ok && lay.previewWidth > 0 {
+			thumb = a.drawPreview(lay, v)
+		}
+	}
+	a.drawStatus(lay)
+	a.drawHints(lay)
+
+	a.setThumbnail(thumb)
+	a.screen.Show()
+	a.drawThumbnail()
+}
+
+// redraw repaints the whole terminal on the next draw.
+func (a *app) redraw() {
+	a.screen.Sync()
+	a.preview.drawn = false
+}
+
+// print writes s, cut to width cells, and returns the cell after it.
+func (a *app) print(x, y, width int, s string, style tcell.Style) int {
+	if width <= 0 {
+		return x
+	}
+	s = displaywidth.TruncateString(s, width, "…")
+	a.screen.PutStrStyled(x, y, s, style)
+	return x + displaywidth.String(s)
+}
+
+func (a *app) drawTabs(lay layout) {
+	x := 1
+	for i, l := range a.tabs() {
+		style := styleDim
+		if l == a.tab {
+			style = styleActive
+		}
+		label := displaywidth.TruncateString(l.name, 30, "…")
+		x = a.print(x, tabRow, lay.width-x, fmt.Sprintf(" %d %s ", i+1, label), style) + 1
+	}
+}
+
+func (a *app) drawInput(lay layout) {
+	const left = 3
+	style := styleDim
+	if a.typing {
+		style = styleAccent
+	}
+	a.screen.PutStrStyled(1, inputRow, "/", style)
+	a.screen.PutStrStyled(0, inputRow+1, strings.Repeat("─", lay.width), style)
+
+	in := &a.tab.input
+	if len(in.text) == 0 {
+		placeholder := "Filter " + strings.ToLower(a.tab.name)
+		switch a.tab {
+		case a.search:
+			placeholder = "Search YouTube"
+		case a.channel:
+			placeholder = "Filter loaded videos"
+		}
+		a.print(left, inputRow, lay.width-left, placeholder, styleDim)
+	}
+
+	// Scroll the text to keep the cursor visible.
+	width := lay.width - left - 1
+	start := 0
+	for start < in.cursor && displaywidth.String(string(in.text[start:in.cursor])) > width {
+		start++
+	}
+	a.print(left, inputRow, width+1, string(in.text[start:]), styleText)
+	if a.typing {
+		a.screen.ShowCursor(left+displaywidth.String(string(in.text[start:in.cursor])), inputRow)
+	}
+}
+
+func (a *app) drawList(lay layout) {
+	l := a.tab
+	if len(l.visible) == 0 {
+		message := l.empty
+		switch {
+		case l.loading:
+			message = "Loading…"
+		case len(l.all) > 0:
+			message = "Nothing matches the filter"
+		}
+		a.print(3, listTop+1, lay.width-3, message, styleDim)
+		return
+	}
+
+	l.scroll(lay.rows)
+	end := min(l.offset+lay.rows, len(l.visible))
+	for i, v := range l.visible[l.offset:end] {
+		y := listTop + i*itemHeight
+		title := styleText
+		if l.offset+i == l.selected {
+			title = styleSelected
+			a.screen.PutStrStyled(0, y, "▌", styleAccent)
+			a.screen.PutStrStyled(0, y+1, "▌", styleAccent)
+		}
+		a.print(2, y, lay.listWidth-2, v.Title, title)
+		x := 2
+		if a.library.isSaved(v.ID) {
+			x = a.print(x, y+1, lay.listWidth-x, "★ ", styleSaved)
+		}
+		a.print(x, y+1, lay.listWidth-x, joinNonEmpty(" · ", v.Channel, v.Duration, v.Views, v.Published), styleDim)
+	}
+}
+
+// drawPreview shows the details of v below the space for its thumbnail, which
+// it returns.
+func (a *app) drawPreview(lay layout, v video) thumbnail {
+	y := listTop
+	bottom := listTop + lay.rows*itemHeight
+
+	var thumb thumbnail
+	if a.preview.supported {
+		cellW, cellH := a.cellSize()
+		// 16:9 like the video, but leaving half of the column to the details.
+		w := lay.previewWidth * cellW
+		h := min(w*9/16, (bottom-listTop)/2*cellH)
+		h -= h % 6 // sixels are 6 pixels high; do not spill into the next row
+		if h > 0 {
+			rows := (h + cellH - 1) / cellH
+			thumb = thumbnail{video: v, x: lay.previewLeft, y: y, cols: lay.previewWidth, rows: rows, width: w, height: h}
+			y += rows + 1
+		}
+	}
+
+	for _, line := range wrap(v.Title, lay.previewWidth) {
+		if y >= bottom {
+			break
+		}
+		a.print(lay.previewLeft, y, lay.previewWidth, line, styleBold)
+		y++
+	}
+	y++
+	for _, s := range []string{v.Channel, v.Duration, v.Views, v.Published} {
+		if s != "" && y < bottom {
+			a.print(lay.previewLeft, y, lay.previewWidth, s, styleText)
+			y++
+		}
+	}
+	return thumb
+}
+
+func (a *app) drawHelp(lay layout) {
+	for i, k := range helpKeys {
+		y := inputRow + 1 + i
+		if y >= lay.height-2 {
+			break
+		}
+		a.print(2, y, 15, k[0], styleSelected)
+		a.print(18, y, lay.width-18, k[1], styleText)
+	}
+}
+
+func (a *app) drawStatus(lay layout) {
+	y := lay.height - 2
+	right := lay.width - 1
+	if l := a.tab; len(l.visible) > 0 && !a.help {
+		position := fmt.Sprintf("%d/%d", l.selected+1, len(l.visible))
+		if l.loading {
+			position = "Loading more…  " + position
+		}
+		right -= displaywidth.String(position)
+		a.print(right, y, lay.width-right, position, styleDim)
+	}
+
+	switch n := len(a.playing); {
+	case a.status != "":
+		a.print(1, y, right-2, a.status, styleText)
+	case n > 0:
+		p := a.playing[n-1]
+		s := "Playing: "
+		if p.audioOnly {
+			s = "Playing audio: "
+		}
+		if n > 1 {
+			s = "(" + strconv.Itoa(n) + ") " + s
+		}
+		a.print(1, y, right-2, s+p.video.Title, styleAccent)
+	}
+}
+
+func (a *app) drawHints(lay layout) {
+	hints := [][2]string{{"enter", "play"}, {"a", "audio"}, {"w", "watch later"}, {"c", "channel"}, {"/", "search"}, {"?", "help"}, {"q", "quit"}}
+	switch {
+	case a.help:
+		hints = [][2]string{{"any key", "close help"}}
+	case a.typing && a.tab == a.search:
+		hints = [][2]string{{"enter", "search"}, {"esc", "back to list"}, {"ctrl+c", "quit"}}
+	case a.typing:
+		hints = [][2]string{{"enter", "keep filter"}, {"esc", "clear"}, {"ctrl+c", "quit"}}
+	case len(a.playing) > 0:
+		hints = slices.Insert(hints, 2, [2]string{"x", "stop"})
+	}
+	x, y := 1, lay.height-1
+	for _, h := range hints {
+		if x+displaywidth.String(h[0]+" "+h[1]) > lay.width {
+			break
+		}
+		x = a.print(x, y, lay.width-x, h[0], styleAccent) + 1
+		x = a.print(x, y, lay.width-x, h[1], styleDim) + 2
+	}
+}
+
+// thumbnail identifies a picture and its place on the screen, in cells and in
+// pixels. The zero value stands for none.
+type thumbnail struct {
+	video         video
+	x, y          int
+	cols, rows    int
+	width, height int
+}
+
+// preview tracks the sixel image on the screen, which tcell knows nothing of.
+type preview struct {
+	supported bool
+	thumbnail thumbnail
+	cancel    context.CancelFunc
+	sixel     []byte // nil until loaded
+	drawn     bool
+}
+
+// setThumbnail replaces the current image, loading t in the background.
+func (a *app) setThumbnail(t thumbnail) {
+	p := &a.preview
+	if t == p.thumbnail {
+		return
+	}
+	if p.cancel != nil {
+		p.cancel()
+		p.cancel = nil
+	}
+	if p.drawn {
+		// Unlocking marks the cells as changed, so tcell paints over the image.
+		old := p.thumbnail
+		a.screen.LockRegion(old.x, old.y, old.cols, old.rows, false)
+	}
+	p.thumbnail, p.sixel, p.drawn = t, nil, false
+	if t == (thumbnail{}) {
+		return
+	}
+
+	ctx, cancel := context.WithCancel(a.ctx)
+	p.cancel = cancel
+	go func() {
+		// Skip videos that are merely scrolled past.
+		select {
+		case <-time.After(50 * time.Millisecond):
+		case <-ctx.Done():
+			return
+		}
+		data, err := a.thumbs.sixel(ctx, t.video, t.width, t.height)
+		if err != nil {
+			return // the details are still there
+		}
+		a.post(func() {
+			if ctx.Err() == nil {
+				p.sixel = data
+			}
+		})
+	}()
+}
+
+// drawThumbnail writes the image straight to the terminal. It has to follow
+// screen.Show, which would paint over it.
+func (a *app) drawThumbnail() {
+	p := &a.preview
+	if p.sixel == nil || p.drawn {
+		return
+	}
+	tty, ok := a.screen.Tty()
+	if !ok {
+		return
+	}
+	// Save the cursor, move, draw, restore.
+	if _, err := io.WriteString(tty, fmt.Sprintf("\x1b7\x1b[%d;%dH%s\x1b8", p.thumbnail.y+1, p.thumbnail.x+1, p.sixel)); err == nil {
+		p.drawn = true
+	}
+}
+
+// cellSize returns the size of a terminal cell in pixels.
+func (a *app) cellSize() (width, height int) {
+	if tty, ok := a.screen.Tty(); ok {
+		if ws, err := tty.WindowSize(); err == nil && ws.Width > 0 && ws.Height > 0 {
+			width, height = ws.CellDimensions()
+		}
+	}
+	if width == 0 || height == 0 {
+		return 8, 16
+	}
+	return width, height
+}
+
+// wrap breaks s into lines of at most width cells, where words allow it.
+func wrap(s string, width int) []string {
+	var lines []string
+	line := ""
+	for _, word := range strings.Fields(s) {
+		if line != "" && displaywidth.String(line+" "+word) > width {
+			lines = append(lines, line)
+			line = ""
+		}
+		line = joinNonEmpty(" ", line, word)
+	}
+	return append(lines, line)
+}
+
+func joinNonEmpty(sep string, parts ...string) string {
+	return strings.Join(slices.DeleteFunc(parts, func(s string) bool { return s == "" }), sep)
+}
