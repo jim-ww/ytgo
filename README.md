@@ -16,7 +16,7 @@ A small YouTube client for the terminal. Search, subscribe and keep playlists wi
 Requires mpv and [yt-dlp](https://github.com/yt-dlp/yt-dlp).
 
 ```sh
-go install github.com/jim-ww/ytgo@latest
+go install github.com/jim-ww/ytgo/v2@latest
 ```
 
 or, with Nix, which brings both along:

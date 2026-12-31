@@ -1,4 +1,4 @@
-module github.com/jim-ww/ytgo
+module github.com/jim-ww/ytgo/v2
 
 go 1.27.0
 
