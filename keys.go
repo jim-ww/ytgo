@@ -128,7 +128,7 @@ func (a *app) bindings() []binding {
 		{keys: []string{"c"}, online: true, help: "open channel", hint: "channel", run: withVideo(func(v video) { a.openChannel(v.channel()) })},
 		{keys: []string{"s"}, online: true, help: "subscribe to channel, or unsubscribe", hint: "subscribe", run: withChannel(a.toggleSubscription)},
 		{keys: []string{"t"}, online: true, help: "tag channel", hint: "tag", run: withChannel(a.pickTagsFor)},
-		{keys: []string{"o"}, help: "open a subscribed channel", hint: "open channel", run: a.pickChannel},
+		{keys: []string{"o"}, help: "open a subscribed channel", hint: "subscriptions", run: a.pickChannel},
 
 		{keys: []string{"tab"}, label: "tab, 1-7", help: "switch tab", run: func() { a.cycleTab(1) }},
 		{keys: []string{"shift+tab"}, help: "previous tab", run: func() { a.cycleTab(-1) }},
