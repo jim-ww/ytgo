@@ -1,0 +1,126 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"strings"
+)
+
+func (a *app) toggleSubscription(ch channel) {
+	subscribe := !a.library.isSubscribed(ch.ID)
+	if !a.report(a.library.setSubscribed(ch, subscribe)) {
+		return
+	}
+	if subscribe {
+		a.status = "Subscribed to " + ch.Name
+		a.feedStale = true
+		return
+	}
+	a.status = "Unsubscribed from " + ch.Name
+	a.showFeed(withoutChannel(a.feed, ch.ID))
+}
+
+// showFeed makes videos the feed and lists those with the chosen tag in the
+// chosen order. The selection stays on its video, unless it is at the top.
+func (a *app) showFeed(videos []video) {
+	l := a.subscriptions
+	current, _ := l.current()
+	sortFeed(videos, a.feedSort)
+	a.feed = videos
+
+	if a.feedTag != "" && !slices.Contains(a.library.tags(), a.feedTag) {
+		a.feedTag = "" // no longer in use
+	}
+	l.name = "Subscriptions"
+	if len(a.library.Subscriptions) > 0 {
+		l.empty = "No videos to show"
+	}
+	switch {
+	case a.feedUntagged:
+		l.name += ": untagged"
+	case a.feedTag != "":
+		l.name += ": " + a.feedTag
+	}
+	shown := make(map[string]bool) // by channel ID
+	for _, ch := range a.library.Subscriptions {
+		switch {
+		case a.feedUntagged:
+			shown[ch.ID] = len(ch.Tags) == 0
+		case a.feedTag != "":
+			shown[ch.ID] = slices.Contains(ch.Tags, a.feedTag)
+		default:
+			shown[ch.ID] = true
+		}
+	}
+	var visible []video
+	for _, v := range videos {
+		if shown[v.ChannelID] {
+			visible = append(visible, v)
+		}
+	}
+	l.setVideos(visible)
+	if l.selected > 0 {
+		l.moveTo(slices.IndexFunc(l.visible, func(v video) bool { return v.ID == current.ID }))
+	}
+}
+
+// loadFeed fetches the latest videos of all subscriptions. They replace the
+// previous ones channel by channel.
+func (a *app) loadFeed() {
+	l := a.subscriptions
+	l.abort()
+	a.feedStale = false
+	channels := slices.Clone(a.library.Subscriptions)
+	if len(channels) == 0 {
+		return
+	}
+
+	ctx, cancel := context.WithCancel(a.ctx)
+	l.loading, l.cancel = true, cancel
+	var (
+		done    int
+		failed  []string
+		lastErr error
+	)
+	update := func(ch channel, videos []video, err error) {
+		done++
+		l.progress = fmt.Sprintf(" %d of %d channels", done, len(channels))
+		if err != nil {
+			failed = append(failed, ch.Name)
+			lastErr = err
+			return
+		}
+		if a.library.isSubscribed(ch.ID) { // still
+			a.showFeed(append(withoutChannel(a.feed, ch.ID), videos...))
+		}
+	}
+	finish := func() {
+		l.abort()
+		switch len(failed) {
+		case 0:
+		case len(channels):
+			a.report(lastErr)
+			a.feedStale = true
+		default:
+			a.status = fmt.Sprintf("Could not load %d of %d channels: %s", len(failed), len(channels), strings.Join(failed, ", "))
+		}
+	}
+	post := func(f func()) {
+		a.post(func() {
+			if ctx.Err() == nil { // not superseded
+				f()
+			}
+		})
+	}
+	go func() {
+		a.youtube.feed(ctx, channels, a.cfg.VideosPerChannel, func(ch channel, videos []video, err error) {
+			post(func() { update(ch, videos, err) })
+		})
+		post(finish)
+	}()
+}
+
+func withoutChannel(videos []video, id string) []video {
+	return slices.DeleteFunc(videos, func(v video) bool { return v.ChannelID == id })
+}
