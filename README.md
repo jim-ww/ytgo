@@ -4,6 +4,8 @@
 
 A small YouTube client for the terminal. Search, subscribe and keep playlists without an account: everything is stored locally, and [mpv](https://mpv.io) plays the videos.
 
+![Searching for a video and playing it in the terminal](.assets/preview_v2.gif)
+
 - Subscriptions with a feed of the latest videos, tags to sort them, playlists, watch later and history
 - Thumbnails in terminals that support sixel
 - Audio only playback
