@@ -115,8 +115,8 @@ func fakeYouTube(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var req struct{ Query, Continuation string }
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Query == "broken" {
+	var req struct{ Query, Continuation, BrowseID string }
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Query == "broken" || req.BrowseID == "UCbroken" {
 		w.WriteHeader(http.StatusTeapot)
 		return
 	}
@@ -378,7 +378,7 @@ func TestUIFeedFails(t *testing.T) {
 		t.Fatal(err)
 	}
 	u.press("esc", "2")
-	u.expect("Loading failed, press r to try again", "503")
+	u.expect("Loading failed, press r to try again", "418")
 	if err := u.library.setSubscribed(channel{ID: "UCchannel9", Name: "Works"}, true); err != nil {
 		t.Fatal(err)
 	}

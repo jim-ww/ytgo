@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -115,21 +116,118 @@ func TestFormatViews(t *testing.T) {
 	}
 }
 
+// During an outage of the feeds, the number of requests must stay small.
 func TestFeedUnavailable(t *testing.T) {
-	requests := 0
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if requests++; requests < 3 {
-			w.WriteHeader(http.StatusServiceUnavailable)
-			return
+	const id = "aaaaaaaaaaa"
+	tests := []struct {
+		name          string
+		feed, page    int // status
+		channels      int
+		loaded, limit int // limit on requests
+	}{
+		{"only the feeds without shorts", http.StatusOK, http.StatusOK, 100, 100, 100 + feedLoaders},
+		{"all feeds", http.StatusServiceUnavailable, http.StatusOK, 100, feedMaxPages, feedMaxPages + feedMaxErrors + 2*feedLoaders},
+		{"rate limit", http.StatusTooManyRequests, http.StatusTooManyRequests, 100, 0, 2 * feedLoaders},
+	}
+	for _, tt := range tests {
+		var requests, loaded atomic.Int32
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			requests.Add(1)
+			switch {
+			case r.Method == http.MethodPost:
+				w.WriteHeader(tt.page)
+				fmt.Fprint(w, strings.Replace(channelResponse, "onResponseReceivedActions", "contents\":{\"twoColumnBrowseResultsRenderer\":{\"tabs\":[{}]}},\"onResponseReceivedActions", 1))
+			case r.URL.Query().Has("playlist_id"):
+				w.WriteHeader(http.StatusServiceUnavailable)
+			default:
+				w.WriteHeader(tt.feed)
+				fmt.Fprintf(w, `<feed xmlns:yt="a">
+					<entry><yt:videoId>sssssssssss</yt:videoId><link rel="alternate" href="https://www.youtube.com/shorts/sssssssssss"/><published>2026-12-22T20:12:56+00:00</published></entry>
+					<entry><yt:videoId>%s</yt:videoId><link rel="alternate" href="https://www.youtube.com/watch?v=%[1]s"/><published>2026-12-22T20:12:56+00:00</published></entry>
+					</feed>`, id)
+			}
+		}))
+		var channels []channel
+		for i := range tt.channels {
+			channels = append(channels, channel{ID: fmt.Sprintf("UC%d", i)})
 		}
-		fmt.Fprint(w, `<feed xmlns:yt="a">
-			<entry><yt:videoId>aaaaaaaaaaa</yt:videoId><link rel="alternate" href="https://www.youtube.com/shorts/aaaaaaaaaaa"/><published>2026-12-22T20:12:56+00:00</published></entry>
-			<entry><yt:videoId>bbbbbbbbbbb</yt:videoId><link rel="alternate" href="https://www.youtube.com/watch?v=bbbbbbbbbbb"/><published>2026-12-22T20:12:56+00:00</published></entry>
-			</feed>`)
-	}))
-	defer srv.Close()
-	videos, err := (&youtube{baseURL: srv.URL, client: srv.Client()}).latest(t.Context(), "UCvideos")
-	if err != nil || ids(videos) != "bbbbbbbbbbb" {
-		t.Errorf("got %v, %v, want only the video that is no short", videos, err)
+		(&youtube{baseURL: srv.URL, client: srv.Client()}).feed(t.Context(), channels, 15, func(_ channel, videos []video, err error) {
+			if err != nil {
+				return
+			}
+			loaded.Add(1)
+			if len(videos) != 1 || videos[0].ID == "sssssssssss" || videos[0].PublishedAt.IsZero() {
+				t.Errorf("%s: got %+v", tt.name, videos)
+			}
+		})
+		srv.Close()
+		if n := int(loaded.Load()); n != tt.loaded {
+			t.Errorf("%s: loaded %d channels, want %d", tt.name, n, tt.loaded)
+		}
+		if n := int(requests.Load()); n > tt.limit {
+			t.Errorf("%s: %d requests, want at most %d", tt.name, n, tt.limit)
+		}
+	}
+}
+
+func TestFeedDue(t *testing.T) {
+	now := time.Now()
+	ago := func(d time.Duration) time.Time { return now.Add(-d) }
+	const day = 24 * time.Hour
+	c := feedCache{
+		Videos: []video{
+			{ChannelID: "active", PublishedAt: ago(2 * time.Hour)},
+			{ChannelID: "weekly", PublishedAt: ago(5 * day)}, // every 12 hours
+			{ChannelID: "dead", PublishedAt: ago(1000 * day)},
+		},
+		Checks: map[string]feedCheck{},
+	}
+	channels := []channel{{ID: "active"}, {ID: "weekly"}, {ID: "dead"}}
+	tests := []struct {
+		since         time.Duration
+		failed, asked bool
+		want          string
+	}{
+		{10 * time.Minute, false, false, ""},
+		{10 * time.Minute, false, true, ""},
+		{20 * time.Minute, false, false, ""},
+		{20 * time.Minute, false, true, "active weekly dead"},
+		{2 * time.Hour, false, false, "active"},
+		{13 * time.Hour, false, false, "active weekly"},
+		{25 * time.Hour, false, false, "active weekly dead"},
+		{time.Minute, true, false, ""},
+		{time.Minute, true, true, "active weekly dead"},
+		{20 * time.Minute, true, false, "active weekly dead"},
+	}
+	for _, tt := range tests {
+		for _, ch := range channels {
+			c.Checks[ch.ID] = feedCheck{At: ago(tt.since), Failed: tt.failed}
+		}
+		var got []string
+		for _, ch := range c.due(channels, now, tt.asked) {
+			got = append(got, ch.ID)
+		}
+		if strings.Join(got, " ") != tt.want {
+			t.Errorf("after %v, failed %v, asked %v: due are %v, want %s", tt.since, tt.failed, tt.asked, got, tt.want)
+		}
+	}
+	if due := c.due([]channel{{ID: "active"}, {ID: "new"}}, now, false); len(due) != 2 || due[0].ID != "new" {
+		t.Errorf("due are %v, want the new channel first", due)
+	}
+}
+
+func TestParseAgo(t *testing.T) {
+	now := time.Now()
+	const day = 24 * time.Hour
+	for s, want := range map[string]time.Duration{
+		"8 days ago": 8 * day, "1 month ago": 30 * day, "2mo ago": 60 * day, "5 minutes ago": 5 * time.Minute,
+		"2y ago": 730 * day, "Streamed 3 weeks ago": 21 * day, "1 hour ago": time.Hour,
+	} {
+		if got := now.Sub(parseAgo(s, now)); got != want {
+			t.Errorf("%s is %v, want %v", s, got, want)
+		}
+	}
+	if got := parseAgo("Premieres tomorrow", now); !got.IsZero() {
+		t.Errorf("got %v for no age", got)
 	}
 }

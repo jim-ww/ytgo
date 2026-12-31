@@ -2,9 +2,12 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
+	"time"
 )
 
 func (a *app) toggleSubscription(ch channel) {
@@ -12,7 +15,6 @@ func (a *app) toggleSubscription(ch channel) {
 	if sub == nil {
 		if a.report(a.library.setSubscribed(ch, true)) {
 			a.status = "Subscribed to " + ch.Name
-			a.feedStale = true
 			a.showFeed(a.feed)
 		}
 		return
@@ -91,16 +93,24 @@ func (a *app) toggleHideWatched() {
 	}
 }
 
-// loadFeed fetches the latest videos of all subscriptions. They replace the
-// previous ones channel by channel.
-func (a *app) loadFeed() {
+// refreshFeed loads the feed because the user asks for it.
+func (a *app) refreshFeed() {
+	if a.loadFeed(true) == 0 && len(a.library.Subscriptions) > 0 {
+		a.status = "Up to date, YouTube updates this every 15 minutes"
+	}
+}
+
+// loadFeed fetches the latest videos of the subscriptions that are due, and
+// returns their number. They replace the previous ones channel by channel.
+func (a *app) loadFeed(asked bool) int {
 	l := a.subscriptions
 	l.abort()
-	a.feedStale = false
 	a.feed = slices.DeleteFunc(a.feed, func(v video) bool { return !a.library.isSubscribed(v.ChannelID) })
-	channels := slices.Clone(a.library.Subscriptions)
+	maps.DeleteFunc(a.feedChecks, func(id string, _ feedCheck) bool { return !a.library.isSubscribed(id) })
+	cached := feedCache{Videos: a.feed, Checks: a.feedChecks}
+	channels := cached.due(a.library.Subscriptions, time.Now(), asked)
 	if len(channels) == 0 {
-		return
+		return 0
 	}
 
 	ctx, cancel := context.WithCancel(a.ctx)
@@ -113,12 +123,14 @@ func (a *app) loadFeed() {
 	update := func(ch channel, videos []video, err error) {
 		done++
 		l.progress = fmt.Sprintf(" %d of %d channels", done, len(channels))
+		a.feedChecks[ch.ID] = feedCheck{At: time.Now().UTC(), Failed: err != nil}
 		if err != nil {
 			failed = append(failed, ch.Name)
 			lastErr = err
 			return
 		}
 		if a.library.isSubscribed(ch.ID) { // still
+			keepDates(videos, a.feed)
 			a.showFeed(append(withoutChannel(a.feed, ch.ID), videos...))
 		}
 	}
@@ -126,15 +138,17 @@ func (a *app) loadFeed() {
 		l.abort()
 		a.showFeed(a.feed)
 		// Without a cache the next start only takes longer.
-		_ = saveFeedCache(a.cfg.DataPath, a.feed)
+		_ = feedCache{Videos: a.feed, Checks: a.feedChecks}.save(a.cfg.DataPath)
 		switch len(failed) {
 		case 0:
 		case len(channels):
 			a.report(lastErr)
-			a.feedStale = true
 			l.empty = "Loading failed, press r to try again"
 		default:
 			a.status = fmt.Sprintf("Could not load %d of %d channels: %s", len(failed), len(channels), strings.Join(failed, ", "))
+			if errors.Is(lastErr, errRateLimited) {
+				a.report(lastErr)
+			}
 		}
 	}
 	post := func(f func()) {
@@ -150,6 +164,7 @@ func (a *app) loadFeed() {
 		})
 		post(finish)
 	}()
+	return len(channels)
 }
 
 func withoutChannel(videos []video, id string) []video {

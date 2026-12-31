@@ -42,7 +42,7 @@ type app struct {
 	feedUntagged bool    // show the channels without tags instead
 	feedSort     string
 	hideWatched  bool // in the feed, those watched to the end
-	feedStale    bool // needs loading when its tab is opened
+	feedChecks   map[string]feedCheck
 
 	picker   *picker // shown instead of the tab, if any
 	typing   bool    // keys go to the input of tab
@@ -70,13 +70,14 @@ func newApp(cfg config, lib *library) *app {
 		subscriptions: &list{},
 		feedSort:      cfg.FeedSort,
 		hideWatched:   cfg.HideWatched,
-		feedStale:     true,
 		history:       &list{name: "History", empty: "Videos you play show up here"},
 	}
 	a.images = newImageCache(newThumbnails(cfg.ThumbDir).sixel, a.post)
 	a.tab = a.search
 	a.refreshLibrary()
-	a.showFeed(loadFeedCache(cfg.DataPath))
+	cached := loadFeedCache(cfg.DataPath)
+	a.feedChecks = cached.Checks
+	a.showFeed(cached.Videos)
 	return a
 }
 
@@ -405,8 +406,8 @@ func (a *app) tabs() []*list {
 func (a *app) openTab(l *list) {
 	a.tab = l
 	a.typing = false
-	if l == a.subscriptions && a.feedStale {
-		a.loadFeed()
+	if l == a.subscriptions && !l.loading {
+		a.loadFeed(false)
 	}
 }
 

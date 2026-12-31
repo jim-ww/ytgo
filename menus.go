@@ -134,7 +134,6 @@ func (a *app) pickTagsFor(ch channel) {
 			a.status = "Tagged " + ch.Name + " as " + tag
 			if isNew {
 				a.status = "Subscribed to " + ch.Name + ", tagged as " + tag
-				a.feedStale = true
 			}
 		}
 		a.showFeed(a.feed)

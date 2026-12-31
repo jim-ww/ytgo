@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -43,72 +44,204 @@ func sortFeed(videos []video, order string) {
 	})
 }
 
-// feed loads the latest videos of all channels, at most limit of each. It calls
-// result for each channel as it arrives, from any goroutine, and returns after
-// the last one.
-func (y *youtube) feed(ctx context.Context, channels []channel, limit int, result func(channel, []video, error)) {
-	var wg sync.WaitGroup
-	slots := make(chan struct{}, 24)
-	for _, ch := range channels {
-		slots <- struct{}{}
-		wg.Go(func() {
-			defer func() { <-slots }()
-			videos, err := y.latest(ctx, ch.ID)
-			result(ch, videos[:min(len(videos), limit)], err)
-		})
-	}
-	wg.Wait()
+const (
+	// feedMaxAge is for how long YouTube itself caches a feed, so that asking
+	// again earlier is of no use.
+	feedMaxAge = 15 * time.Minute
+
+	feedLoaders   = 8  // requests at the same time
+	feedMaxErrors = 5  // in a row, before giving up on the feeds
+	feedMaxPages  = 30 // to load instead of feeds, which are far smaller
+)
+
+// feedCache is the feed as it is kept next to the library.
+type feedCache struct {
+	Videos []video              `json:"videos"`
+	Checks map[string]feedCheck `json:"checks"` // by channel ID
 }
 
-// The feed is kept next to the library, to have something to show until it is
-// loaded again.
+// feedCheck is the last attempt to load the feed of a channel.
+type feedCheck struct {
+	At     time.Time `json:"at"`
+	Failed bool      `json:"failed,omitzero"`
+}
+
 func feedCachePath(dataPath string) string { return filepath.Join(filepath.Dir(dataPath), "feed.json") }
 
-// loadFeedCache returns the feed as it was last saved, or nothing if there is
-// none to use.
-func loadFeedCache(dataPath string) []video {
-	var p page
-	var videos []video
+// loadFeedCache returns the feed as it was last saved, or an empty one if there
+// is none to use.
+func loadFeedCache(dataPath string) feedCache {
+	var c feedCache
 	data, err := os.ReadFile(feedCachePath(dataPath))
-	if err != nil || json.Unmarshal(data, &videos) != nil {
-		return nil
+	if err != nil || json.Unmarshal(data, &c) != nil {
+		c = feedCache{}
 	}
-	for _, v := range videos {
+	var p page
+	for _, v := range c.Videos {
 		p.addVideo(v)
 	}
-	return p.videos
+	c.Videos = p.videos
+	if c.Checks == nil {
+		c.Checks = make(map[string]feedCheck)
+	}
+	return c
 }
 
-func saveFeedCache(dataPath string, videos []video) error {
-	data, err := json.Marshal(videos)
+func (c feedCache) save(dataPath string) error {
+	data, err := json.Marshal(c)
 	if err != nil {
 		return err
 	}
 	return writeFile(feedCachePath(dataPath), data)
 }
 
+// due returns the channels to check again, the longest unchecked first. The
+// longer a channel has had no new video, the less often it is due, unless the
+// user asks for it.
+func (c feedCache) due(channels []channel, now time.Time, asked bool) []channel {
+	newest := make(map[string]time.Time)
+	for _, v := range c.Videos {
+		if v.PublishedAt.After(newest[v.ChannelID]) {
+			newest[v.ChannelID] = v.PublishedAt
+		}
+	}
+	var due []channel
+	for _, ch := range channels {
+		check, checked := c.Checks[ch.ID]
+		interval := feedMaxAge
+		switch {
+		case asked && check.Failed:
+			interval = 0
+		case !asked && !check.Failed:
+			interval = min(max(now.Sub(newest[ch.ID])/10, time.Hour), 24*time.Hour)
+		}
+		if !checked || now.Sub(check.At) >= interval {
+			due = append(due, ch)
+		}
+	}
+	slices.SortStableFunc(due, func(a, b channel) int { return c.Checks[a.ID].At.Compare(c.Checks[b.ID].At) })
+	return due
+}
+
+// feed loads the latest videos of all channels, at most limit of each. It calls
+// result for each channel as it arrives, from any goroutine, and returns after
+// the last one.
+func (y *youtube) feed(ctx context.Context, channels []channel, limit int, result func(channel, []video, error)) {
+	var wg sync.WaitGroup
+	slots := make(chan struct{}, feedLoaders)
+	l := feedLoader{youtube: y, pages: feedMaxPages}
+	for _, ch := range channels {
+		slots <- struct{}{}
+		wg.Go(func() {
+			defer func() { <-slots }()
+			videos, err := l.latest(ctx, ch)
+			result(ch, videos[:min(len(videos), limit)], err)
+		})
+	}
+	wg.Wait()
+}
+
 var (
 	errNotFound    = errors.New("youtube: not found")
 	errUnavailable = errors.New("youtube")
+	errRateLimited = errors.New("youtube: too many requests, try again later")
 )
 
-// latest returns the most recent videos of a channel, newest first. Unlike
-// channelVideos it is cheap and knows exact dates, but not the duration.
-func (y *youtube) latest(ctx context.Context, channelID string) ([]video, error) {
-	// This playlist holds the uploads without shorts. It does not exist for
-	// channels that have nothing else.
-	videos, err := y.rss(ctx, "playlist_id=UULF"+strings.TrimPrefix(channelID, "UC"), true)
-	switch {
-	case errors.Is(err, errNotFound):
-		return y.rss(ctx, "channel_id="+channelID, true)
-	case errors.Is(err, errUnavailable):
-		// The feed of the channel often still works, if not at once.
-		videos, err = y.rss(ctx, "channel_id="+channelID, false)
-		if errors.Is(err, errUnavailable) {
-			videos, err = y.rss(ctx, "channel_id="+channelID, false)
-		}
+// feedLoader loads the feeds of many channels. It learns from failures, to not
+// repeat for every channel what does not work anyway.
+type feedLoader struct {
+	youtube *youtube
+
+	mu       sync.Mutex
+	noLong   bool  // the feeds without shorts are unavailable
+	failures int   // of feeds in a row
+	pages    int   // that may still be loaded instead
+	stop     error // no more requests, if set
+}
+
+// latest returns the most recent videos of a channel, newest first.
+func (l *feedLoader) latest(ctx context.Context, ch channel) ([]video, error) {
+	l.mu.Lock()
+	noLong, noFeeds, stop := l.noLong, l.failures >= feedMaxErrors, l.stop
+	l.mu.Unlock()
+	if stop != nil {
+		return nil, stop
+	}
+
+	videos, err := []video(nil), errUnavailable
+	if !noFeeds {
+		videos, err = l.fromFeed(ctx, ch, noLong)
+	}
+	if errors.Is(err, errUnavailable) && l.takePage() {
+		videos, err = l.fromPage(ctx, ch)
+	}
+	if errors.Is(err, errRateLimited) {
+		l.mu.Lock()
+		l.stop = err
+		l.mu.Unlock()
 	}
 	return videos, err
+}
+
+// takePage returns whether another page may be loaded.
+func (l *feedLoader) takePage() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.pages--
+	return l.pages >= 0
+}
+
+// fromFeed loads the RSS feed of a channel. Compared to its page this is small,
+// does not count towards the limits on requests, and has exact dates, but no
+// durations.
+func (l *feedLoader) fromFeed(ctx context.Context, ch channel, noLong bool) ([]video, error) {
+	if !noLong {
+		// This playlist holds the uploads without shorts. It does not exist for
+		// channels that have nothing else.
+		videos, err := l.youtube.rss(ctx, "playlist_id=UULF"+strings.TrimPrefix(ch.ID, "UC"), true)
+		switch {
+		case errors.Is(err, errNotFound):
+			return l.youtube.rss(ctx, "channel_id="+ch.ID, true)
+		case !errors.Is(err, errUnavailable):
+			return videos, err
+		}
+		l.mu.Lock()
+		l.noLong = true
+		l.mu.Unlock()
+	}
+	videos, err := l.youtube.rss(ctx, "channel_id="+ch.ID, false)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if errors.Is(err, errUnavailable) {
+		l.failures++
+	} else {
+		l.failures = 0
+	}
+	return videos, err
+}
+
+// fromPage loads the page of a channel. It only tells roughly when a video was
+// published.
+func (l *feedLoader) fromPage(ctx context.Context, ch channel) ([]video, error) {
+	p, err := l.youtube.channelVideos(ctx, ch, "")
+	now := time.Now().UTC()
+	for i := range p.videos {
+		p.videos[i].PublishedAt = parseAgo(p.videos[i].Published, now)
+	}
+	return p.videos, err
+}
+
+// keepDates replaces rough dates of videos by those already known.
+func keepDates(videos, known []video) {
+	dates := make(map[string]time.Time, len(known))
+	for _, v := range known {
+		dates[v.ID] = v.PublishedAt
+	}
+	for i, v := range videos {
+		if date, ok := dates[v.ID]; ok && v.Published != "" { // from a page
+			videos[i].PublishedAt = date
+		}
+	}
 }
 
 func (y *youtube) rss(ctx context.Context, query string, shorts bool) ([]video, error) {
@@ -190,4 +323,25 @@ func ago(t, now time.Time) string {
 		}
 	}
 	return "just now"
+}
+
+var agoPattern = regexp.MustCompile(`(\d+) ?(mo|[smhdwy])[a-z]* ago`)
+
+// parseAgo is roughly the inverse of ago. It also understands "2y ago", and
+// returns the zero time for anything else.
+func parseAgo(s string, now time.Time) time.Time {
+	const day = 24 * time.Hour
+	m := agoPattern.FindStringSubmatch(s)
+	if m == nil {
+		return time.Time{}
+	}
+	n, err := strconv.Atoi(m[1])
+	if err != nil || n > 1000 {
+		return time.Time{}
+	}
+	unit := map[string]time.Duration{
+		"s": time.Second, "m": time.Minute, "h": time.Hour,
+		"d": day, "w": 7 * day, "mo": 30 * day, "y": 365 * day,
+	}[m[2]]
+	return now.Add(-time.Duration(n) * unit)
 }
