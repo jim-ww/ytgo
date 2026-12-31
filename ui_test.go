@@ -296,7 +296,7 @@ func TestUIFilterAndHelp(t *testing.T) {
 	u.press("esc")
 	u.expect("1/11")
 	u.press("?", "half a page")
-	u.expect("ctrl+d ctrl+u")
+	u.expect("ctrl+d", "ctrl+u")
 	u.refuse("play video")
 	u.press("esc", "q")
 	if !u.quitting {
@@ -349,5 +349,24 @@ func TestUISizes(t *testing.T) {
 		u.draw()
 		u.press("?", "G")
 		u.draw()
+	}
+}
+
+func TestBindings(t *testing.T) {
+	u := newUI(t, 100, 20)
+	u.press("/", "x", "enter", "c")
+	for _, tab := range u.tabs() {
+		u.tab = tab
+		used := make(map[string]string)
+		for _, b := range u.bindings() {
+			for _, key := range b.keys {
+				if other, ok := used[key]; ok && !b.off {
+					t.Errorf("in %s, %s is both %q and %q", tab.name, key, other, b.help)
+				}
+				if !b.off {
+					used[key] = b.help
+				}
+			}
+		}
 	}
 }

@@ -32,33 +32,6 @@ var (
 	styleActive   = styleSelected.Reverse(true)
 )
 
-var helpKeys = [][2]string{
-	{"enter", "play video"},
-	{"a", "play audio only"},
-	{"x", "stop playback"},
-	{"w", "add to or remove from watch later"},
-	{"p", "add to playlist, or to a new one"},
-	{"c", "open channel"},
-	{"s", "subscribe to channel, or unsubscribe"},
-	{"o", "open a subscribed channel, or another playlist"},
-	{"R D", "rename, delete the open playlist"},
-	{"t", "tag channel"},
-	{"T", "choose which tag subscriptions show"},
-	{"S r", "sort, refresh subscriptions"},
-	{"y", "copy link"},
-	{"d", "remove from history or playlist"},
-	{"/", "search, or filter outside the search tab"},
-	{"↑ ↓", "go through past searches, in the search field"},
-	{"tab →", "complete a past search, in the search field"},
-	{"esc", "clear filter, close channel"},
-	{"tab, 1-5", "switch tab"},
-	{"j k ↓ ↑", "move"},
-	{"ctrl+d ctrl+u", "move half a page"},
-	{"g G", "go to first, last"},
-	{"ctrl+l", "redraw"},
-	{"q", "quit"},
-}
-
 // layout divides the screen between the list and the preview.
 type layout struct {
 	width, height int
@@ -322,7 +295,7 @@ func (a *app) drawStatus(lay layout) {
 }
 
 func (a *app) drawHints(lay layout) {
-	hints := [][2]string{{"enter", "play"}, {"/", "search"}, {"?", "help"}, {"q", "quit"}, {"y", "copy link"}, {"a", "audio"}, {"w", "watch later"}, {"p", "add to playlist"}, {"c", "channel"}, {"s", "subscribe"}, {"t", "tag channel"}, {"o", "open channel"}}
+	var hints [][2]string
 	switch {
 	case a.picker != nil:
 		hints = [][2]string{{"enter", "select"}, {"↑ ↓", "move"}, {"esc", "close"}}
@@ -336,13 +309,12 @@ func (a *app) drawHints(lay layout) {
 		}
 	case a.typing:
 		hints = [][2]string{{"enter", "keep filter"}, {"esc", "clear"}, {"ctrl+c", "quit"}}
-	case a.tab == a.subscriptions:
-		hints = slices.Insert(hints, 1, [2]string{"T", "tags"}, [2]string{"S", "sort"}, [2]string{"r", "refresh"})
-	case a.tab == a.playlist:
-		hints = slices.Insert(hints[:len(hints)-1], 1, [2]string{"o", "playlists"}, [2]string{"d", "remove"}, [2]string{"R", "rename"}, [2]string{"D", "delete"})
-	}
-	if len(a.playing) > 0 && !a.typing && a.picker == nil {
-		hints = slices.Insert(hints, 1, [2]string{"x", "stop"})
+	default:
+		for _, b := range a.bindings() {
+			if !b.off && b.hint != "" {
+				hints = append(hints, [2]string{b.name(), b.hint})
+			}
+		}
 	}
 	x, y := 1, lay.height-1
 	for _, h := range hints {

@@ -65,6 +65,13 @@ func (a *app) showFeed(videos []video) {
 	}
 }
 
+func (a *app) cycleFeedSort() {
+	i := slices.Index(feedOrders, a.feedSort)
+	a.feedSort = feedOrders[(i+1)%len(feedOrders)]
+	a.showFeed(a.feed)
+	a.moveTo(0)
+}
+
 // loadFeed fetches the latest videos of all subscriptions. They replace the
 // previous ones channel by channel.
 func (a *app) loadFeed() {

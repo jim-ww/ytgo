@@ -25,8 +25,8 @@ func (a *app) pickChannel() {
 // showHelp lists the keys. Choosing one only closes the list.
 func (a *app) showHelp() {
 	var choices []choice
-	for _, k := range helpKeys {
-		choices = append(choices, choice{fmt.Sprintf("%-15s", k[0]), k[1], func() {}})
+	for _, k := range append(a.bindings(), inputBindings...) {
+		choices = append(choices, choice{fmt.Sprintf("%-15s", k.name()), k.help, func() {}})
 	}
 	a.picker = newPicker("Find a key", choices)
 }

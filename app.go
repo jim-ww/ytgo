@@ -265,6 +265,33 @@ func (a *app) inputChanged() {
 	}
 }
 
+func (a *app) toggleWatchLater(v video) {
+	saved := !a.library.isSaved(v.ID)
+	if a.report(a.library.setWatchLater(v, saved)) {
+		if saved {
+			a.status = "Saved to watch later"
+		} else {
+			a.status = "Removed from watch later"
+		}
+	}
+	a.refreshLibrary()
+}
+
+// remove takes v out of the history or the open playlist.
+func (a *app) remove(v video) {
+	if a.tab == a.history {
+		a.report(a.library.removeHistory(v.ID))
+	} else {
+		a.report(a.library.removeFromPlaylist(a.playlist.name, v.ID))
+	}
+	a.refreshLibrary()
+}
+
+func (a *app) copyLink(v video) {
+	a.screen.SetClipboard([]byte(v.url()))
+	a.status = "Copied " + v.url()
+}
+
 func (a *app) handleMouse(ev *tcell.EventMouse) {
 	pressed := ev.Buttons()&tcell.ButtonPrimary != 0
 	clicked := pressed && !a.mouseDown

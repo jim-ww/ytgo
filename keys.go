@@ -6,122 +6,101 @@ import (
 	"github.com/gdamore/tcell/v3"
 )
 
-func (a *app) handleListKey(key string) {
-	l := a.tab
+// binding is what a key does while the list has the focus.
+type binding struct {
+	keys  []string // as named by keyName
+	label string   // to show for keys, if not the first one
+	help  string
+	hint  string // for the bottom of the screen, if it should be there
+	off   bool   // whether it does not apply at the moment
+	run   func()
+}
+
+func (b binding) name() string {
+	if b.label != "" {
+		return b.label
+	}
+	return b.keys[0]
+}
+
+// inputBindings describes keys of the search field for the help.
+var inputBindings = []binding{
+	{label: "↑ ↓", help: "go through past searches, in the search field"},
+	{label: "tab →", help: "complete a past search, in the search field"},
+}
+
+// bindings returns what the keys do, in the order to show them. At most one of
+// those that share a key applies at a time.
+func (a *app) bindings() []binding {
 	rows := a.layout().rows
+	move := func(step int) func() { return func() { a.moveTo(a.tab.selected + step) } }
+	withVideo := func(f func(video)) func() {
+		return func() {
+			if v, ok := a.tab.current(); ok {
+				f(v)
+			}
+		}
+	}
+	withChannel := func(f func(channel)) func() {
+		return func() {
+			if ch, ok := a.currentChannel(); ok {
+				f(ch)
+			}
+		}
+	}
+	notFeed, notPlaylist := a.tab != a.subscriptions, a.tab != a.playlist
 
-	switch key {
-	case "q":
-		a.quitting = true
-	case "?":
-		a.showHelp()
-	case "/", "i":
-		a.typing = true
-	case "esc", "backspace", "h", "left":
-		a.goBack()
-	case "tab":
-		a.cycleTab(1)
-	case "shift+tab":
-		a.cycleTab(-1)
-	case "1", "2", "3", "4", "5":
-		if i := int(key[0] - '1'); i < len(a.tabs()) {
-			a.openTab(a.tabs()[i])
-		}
+	return []binding{
+		{keys: []string{"enter", " ", "l", "right"}, help: "play video", hint: "play", run: withVideo(func(v video) { a.play(v, false) })},
+		{keys: []string{"x"}, help: "stop playback", hint: "stop", off: len(a.playing) == 0, run: a.stopPlayback},
 
-	case "down", "j", "ctrl+n":
-		a.moveTo(l.selected + 1)
-	case "up", "k", "ctrl+p":
-		a.moveTo(l.selected - 1)
-	case "pgdn", "ctrl+f":
-		a.moveTo(l.selected + rows)
-	case "pgup", "ctrl+b":
-		a.moveTo(l.selected - rows)
-	case "ctrl+d":
-		a.moveTo(l.selected + rows/2)
-	case "ctrl+u":
-		a.moveTo(l.selected - rows/2)
-	case "home", "g":
-		a.moveTo(0)
-	case "end", "G":
-		a.moveTo(len(l.visible) - 1)
+		{keys: []string{"T"}, help: "choose which tag subscriptions show", hint: "tags", off: notFeed, run: a.pickFeedTag},
+		{keys: []string{"S"}, help: "sort subscriptions", hint: "sort", off: notFeed, run: a.cycleFeedSort},
+		{keys: []string{"r"}, help: "refresh subscriptions", hint: "refresh", off: notFeed, run: a.loadFeed},
+		{keys: []string{"o"}, help: "open another playlist, in the playlist tab", hint: "playlists", off: notPlaylist, run: a.pickPlaylist},
+		{keys: []string{"d", "delete"}, help: "remove from history or playlist", hint: "remove", off: notPlaylist && a.tab != a.history, run: withVideo(a.remove)},
+		{keys: []string{"R"}, help: "rename the open playlist", hint: "rename", off: notPlaylist, run: a.renamePlaylist},
+		{keys: []string{"D"}, help: "delete the open playlist", hint: "delete", off: notPlaylist, run: a.deletePlaylist},
 
-	case "x":
-		a.stopPlayback()
-	case "o":
-		if a.tab == a.playlist {
-			a.pickPlaylist()
-		} else {
-			a.pickChannel()
-		}
-	case "s":
-		if ch, ok := a.currentChannel(); ok {
-			a.toggleSubscription(ch)
-		}
-	case "t":
-		if ch, ok := a.currentChannel(); ok {
-			a.pickTagsFor(ch)
-		}
-	case "T":
-		if a.tab == a.subscriptions {
-			a.pickFeedTag()
-		}
-	case "R":
-		if a.tab == a.playlist {
-			a.renamePlaylist()
-		}
-	case "D":
-		if a.tab == a.playlist {
-			a.deletePlaylist()
-		}
-	case "r":
-		if a.tab == a.subscriptions {
-			a.loadFeed()
-		}
-	case "S":
-		if a.tab == a.subscriptions {
-			i := slices.Index(feedOrders, a.feedSort)
-			a.feedSort = feedOrders[(i+1)%len(feedOrders)]
-			a.showFeed(a.feed)
-			a.moveTo(0)
-		}
-	default:
-		if v, ok := l.current(); ok {
-			a.handleVideoKey(key, v)
-		}
+		{keys: []string{"/", "i"}, help: "search, or filter outside the search tab", hint: "search", run: func() { a.typing = true }},
+		{keys: []string{"?"}, help: "show this help", hint: "help", run: a.showHelp},
+		{keys: []string{"q"}, help: "quit", hint: "quit", run: func() { a.quitting = true }},
+		{keys: []string{"y"}, help: "copy link", hint: "copy link", run: withVideo(a.copyLink)},
+		{keys: []string{"a"}, help: "play audio only", hint: "audio", run: withVideo(func(v video) { a.play(v, true) })},
+		{keys: []string{"w"}, help: "add to or remove from watch later", hint: "watch later", run: withVideo(a.toggleWatchLater)},
+		{keys: []string{"p"}, help: "add to playlist, or to a new one", hint: "add to playlist", run: withVideo(a.pickPlaylistFor)},
+		{keys: []string{"c"}, help: "open channel", hint: "channel", run: withVideo(func(v video) { a.openChannel(channel{ID: v.ChannelID, Name: v.Channel}) })},
+		{keys: []string{"s"}, help: "subscribe to channel, or unsubscribe", hint: "subscribe", run: withChannel(a.toggleSubscription)},
+		{keys: []string{"t"}, help: "tag channel", hint: "tag channel", run: withChannel(a.pickTagsFor)},
+		{keys: []string{"o"}, help: "open a subscribed channel", hint: "open channel", off: !notPlaylist, run: a.pickChannel},
+
+		{keys: []string{"esc", "backspace", "h", "left"}, help: "clear filter, close channel", run: a.goBack},
+		{keys: []string{"tab"}, label: "tab, 1-5", help: "switch tab", run: func() { a.cycleTab(1) }},
+		{keys: []string{"shift+tab"}, help: "previous tab", run: func() { a.cycleTab(-1) }},
+		{keys: []string{"down", "j", "ctrl+n"}, label: "j ↓", help: "next video", run: move(1)},
+		{keys: []string{"up", "k", "ctrl+p"}, label: "k ↑", help: "previous video", run: move(-1)},
+		{keys: []string{"ctrl+d"}, help: "move half a page down", run: move(rows / 2)},
+		{keys: []string{"ctrl+u"}, help: "move half a page up", run: move(-rows / 2)},
+		{keys: []string{"pgdn", "ctrl+f"}, label: "pgdn ctrl+f", help: "move a page down", run: move(rows)},
+		{keys: []string{"pgup", "ctrl+b"}, label: "pgup ctrl+b", help: "move a page up", run: move(-rows)},
+		{keys: []string{"g", "home"}, help: "go to first", run: func() { a.moveTo(0) }},
+		{keys: []string{"G", "end"}, help: "go to last", run: func() { a.moveTo(len(a.tab.visible) - 1) }},
+		{keys: []string{"ctrl+l"}, help: "redraw", run: a.redraw},
 	}
 }
 
-func (a *app) handleVideoKey(key string, v video) {
-	switch key {
-	case "enter", " ", "l", "right":
-		a.play(v, false)
-	case "a":
-		a.play(v, true)
-	case "w":
-		saved := !a.library.isSaved(v.ID)
-		if a.report(a.library.setWatchLater(v, saved)) {
-			if saved {
-				a.status = "Saved to watch later"
-			} else {
-				a.status = "Removed from watch later"
-			}
+func (a *app) handleListKey(key string) {
+	if len(key) == 1 && key >= "1" && key <= "9" {
+		if i := int(key[0] - '1'); i < len(a.tabs()) {
+			a.openTab(a.tabs()[i])
 		}
-		a.refreshLibrary()
-	case "p":
-		a.pickPlaylistFor(v)
-	case "d", "delete":
-		switch a.tab {
-		case a.history:
-			a.report(a.library.removeHistory(v.ID))
-		case a.playlist:
-			a.report(a.library.removeFromPlaylist(a.playlist.name, v.ID))
+		return
+	}
+	for _, b := range a.bindings() {
+		if !b.off && slices.Contains(b.keys, key) {
+			b.run()
+			return
 		}
-		a.refreshLibrary()
-	case "c":
-		a.openChannel(channel{ID: v.ChannelID, Name: v.Channel})
-	case "y":
-		a.screen.SetClipboard([]byte(v.url()))
-		a.status = "Copied " + v.url()
 	}
 }
 
