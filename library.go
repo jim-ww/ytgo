@@ -48,6 +48,10 @@ type playlist struct {
 }
 
 func openLibrary(path string) (*library, error) {
+	// Saving replaces the file, which must not be a link to it.
+	if target, err := filepath.EvalSymlinks(path); err == nil {
+		path = target
+	}
 	l := &library{path: path}
 	return l, l.load()
 }

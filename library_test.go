@@ -150,6 +150,30 @@ func TestLibraryVersion(t *testing.T) {
 	}
 }
 
+func TestLibrarySymlink(t *testing.T) {
+	dir := t.TempDir()
+	target, link := filepath.Join(dir, "dotfiles", "data.json"), filepath.Join(dir, "data.json")
+	if err := writeFile(target, []byte("{}")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, link); err != nil {
+		t.Skip(err)
+	}
+	lib, err := openLibrary(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := lib.addSearch("golang"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.Readlink(link); got != target {
+		t.Errorf("the link leads to %q, %v", got, err)
+	}
+	if again, err := openLibrary(target); err != nil || len(again.Searches) != 1 {
+		t.Errorf("the target has %+v, %v", again, err)
+	}
+}
+
 func BenchmarkAddHistory(b *testing.B) {
 	lib := &library{path: filepath.Join(b.TempDir(), "data.json")}
 	for i := range 10000 {
