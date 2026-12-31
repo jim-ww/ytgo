@@ -49,6 +49,10 @@ func mpvArgs(cfg config, videos []video) []string {
 	case cfg.CookiesFromBrowser != "":
 		args = append(args, "--ytdl-raw-options-append=cookies-from-browser="+cfg.CookiesFromBrowser)
 	}
+	if cfg.MaxHeight > 0 {
+		// The question mark lets videos of unknown height pass.
+		args = append(args, fmt.Sprintf("--ytdl-format=bestvideo[height<=?%d]+bestaudio/best[height<=?%[1]d]/best", cfg.MaxHeight))
+	}
 	for _, v := range videos {
 		if v.Position > 0 && cfg.Resume {
 			args = append(args, "--{", fmt.Sprintf("--start=%d", v.Position), v.url(), "--}")

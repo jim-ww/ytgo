@@ -22,6 +22,8 @@ type config struct {
 	VideosPerChannel int    `json:"videos_per_channel"` // in the subscription feed, up to 15
 	FeedSort         string `json:"feed_sort"`          // one of feedOrders
 
+	MaxHeight int `json:"max_height"` // of videos in pixels, 0 for any
+
 	// Cookies to play videos with, either from a file in Netscape format or
 	// from a browser, as in yt-dlp --cookies-from-browser.
 	CookiesFile        string `json:"cookies_file"`
@@ -84,6 +86,9 @@ func loadConfig(path string) (config, error) {
 	}
 	if cfg.VideosPerChannel < 1 || cfg.VideosPerChannel > maxFeedVideos {
 		return cfg, fmt.Errorf("%s: videos_per_channel must be between 1 and %d", path, maxFeedVideos)
+	}
+	if cfg.MaxHeight < 0 {
+		return cfg, fmt.Errorf("%s: max_height must not be negative", path)
 	}
 	if !slices.Contains(feedOrders, cfg.FeedSort) {
 		return cfg, fmt.Errorf("%s: feed_sort must be one of %s", path, strings.Join(feedOrders, ", "))

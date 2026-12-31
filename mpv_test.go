@@ -51,3 +51,23 @@ func TestResumePosition(t *testing.T) {
 		}
 	}
 }
+
+func TestMPVArgs(t *testing.T) {
+	a, b := testVideo(1), testVideo(2)
+	b.Position = 90
+	tests := []struct {
+		cfg  config
+		want []string
+	}{
+		{config{}, []string{a.url(), b.url()}},
+		{config{Resume: true}, []string{a.url(), "--{", "--start=90", b.url(), "--}"}},
+		{config{CookiesFile: "/c"}, []string{"--ytdl-raw-options-append=cookies=/c", a.url(), b.url()}},
+		{config{CookiesFromBrowser: "firefox"}, []string{"--ytdl-raw-options-append=cookies-from-browser=firefox", a.url(), b.url()}},
+		{config{MaxHeight: 720}, []string{"--ytdl-format=bestvideo[height<=?720]+bestaudio/best[height<=?720]/best", a.url(), b.url()}},
+	}
+	for _, tt := range tests {
+		if got := mpvArgs(tt.cfg, []video{a, b}); !slices.Equal(got, tt.want) {
+			t.Errorf("%+v: got %q, want %q", tt.cfg, got, tt.want)
+		}
+	}
+}

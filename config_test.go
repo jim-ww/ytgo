@@ -45,6 +45,11 @@ func TestLoadConfig(t *testing.T) {
 		t.Error("no error for two sources of cookies")
 	}
 
+	write(`{"max_height": -1}`)
+	if _, err := loadConfig(path); err == nil {
+		t.Error("no error for a negative height")
+	}
+
 	write(`{"typo": 1}`)
 	if _, err := loadConfig(path); err == nil {
 		t.Error("no error for an unknown key")

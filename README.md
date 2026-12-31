@@ -72,6 +72,7 @@ ytgo reads `~/.config/ytgo/config.json`, or the file given with `-config`. All o
   "terminal_video": false,
   "search_history": true,
   "resume": true,
+  "max_height": 1080,
   "videos_per_channel": 15,
   "feed_sort": "newest",
   "cookies_from_browser": "firefox"
@@ -85,6 +86,7 @@ ytgo reads `~/.config/ytgo/config.json`, or the file given with `-config`. All o
 | `terminal_video` | `false` | play videos inside the terminal, like `-t` |
 | `search_history` | `true` | remember searches, to recall them with `↑` and complete them with `tab` |
 | `resume` | `true` | continue videos where they were stopped |
+| `max_height` | | play videos in at most this quality, e.g. `720` |
 | `videos_per_channel` | `15` | how many videos of each channel the feed shows, up to 15 |
 | `feed_sort` | `newest` | initial order of the feed: `newest`, `views` or `channel` |
 | `cookies_from_browser` | | play videos with the cookies of this browser, as in `yt-dlp --cookies-from-browser` |
