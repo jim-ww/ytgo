@@ -77,7 +77,7 @@
           ];
           ytgoPkg = pkgs.buildGoModule rec {
             pname = "ytgo";
-            version = "2.0.0";
+            version = "2.0.1";
             src = pkgs.lib.cleanSource ./.;
             vendorHash = "sha256-bhfYX4DIAr89CKUb9GsOukzt9sbFdbwHZ/AbEjapdz4=";
 
