@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -136,7 +137,11 @@ func fakeYouTube(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusServiceUnavailable)
 		return
 	}
-	if channel, ok := strings.CutPrefix(r.URL.Query().Get("playlist_id"), "UULF"); ok {
+	channel, ok := strings.CutPrefix(r.URL.Query().Get("playlist_id"), "UULF")
+	if !ok {
+		channel, ok = strings.CutPrefix(r.URL.Query().Get("channel_id"), "UC")
+	}
+	if ok {
 		io.WriteString(w, `<feed xmlns:yt="a" xmlns:media="b">`)
 		for i := range 2 {
 			fmt.Fprintf(w, feedEntry, fmt.Sprintf("%s-%02d", channel, i), "UC"+channel, "2026-12-22T20:12:56+00:00")
@@ -420,6 +425,69 @@ func TestUIFeedFails(t *testing.T) {
 	}
 	u.press("r")
 	u.expect("1/2", "Could not load 1 of 2 channels: Broken")
+}
+
+// Starting again must not load channels that were checked a short time ago,
+// also if the last time ended before all of them were.
+func TestUIFeedRestart(t *testing.T) {
+	u := newUI(t, 100, 20)
+	var mu sync.Mutex
+	var asked []string
+	blocked := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		asked = append(asked, r.URL.RawQuery)
+		first := len(asked) <= 3
+		mu.Unlock()
+		if first && strings.HasSuffix(r.URL.RawQuery, "slow") {
+			select {
+			case <-blocked:
+			case <-r.Context().Done():
+			}
+			return
+		}
+		fakeYouTube(w, r)
+	}))
+	defer srv.Close()
+	defer close(blocked)
+	for _, id := range []string{"UCchannel1", "UCchannel2", "UCchanslow"} {
+		if err := u.library.setSubscribed(channel{ID: id, Name: id}, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	start := func() {
+		a := newApp(u.cfg, u.library)
+		a.youtube = &youtube{baseURL: srv.URL, client: srv.Client()}
+		a.screen, a.ctx = u.screen, u.ctx
+		u.app = a
+		a.openTab(a.subscriptions)
+	}
+	count := func() int {
+		mu.Lock()
+		defer mu.Unlock()
+		return len(asked)
+	}
+
+	start()
+	u.waitFor(func() bool { return len(u.feedChecks) == 2 && count() == 3 })
+	u.close()
+	u.subscriptions.abort()
+
+	start()
+	u.settle()
+	u.close()
+	if n := count(); n != 4 {
+		t.Errorf("%d requests, want only one more than 3: %q", n, asked)
+	}
+	for range 3 {
+		start()
+		u.settle()
+		u.expect("1/6")
+		u.close()
+	}
+	if n := count(); n != 4 {
+		t.Errorf("%d requests, want none with everything loaded: %q", n, asked)
+	}
 }
 
 func TestUIFilterAndHelp(t *testing.T) {

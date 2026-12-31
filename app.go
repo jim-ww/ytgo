@@ -113,13 +113,7 @@ func (a *app) run(ctx context.Context, query string) error {
 	screen.SetTitle("ytgo")
 	a.screen = screen
 
-	defer func() {
-		for _, p := range a.playing {
-			a.savePosition(p)
-			p.detach()
-		}
-		a.stopAudio()
-	}()
+	defer a.close()
 
 	if query != "" {
 		a.search.input.set(query)
@@ -149,6 +143,18 @@ func (a *app) run(ctx context.Context, query string) error {
 		}
 	}
 	return nil
+}
+
+// close saves what is still in progress.
+func (a *app) close() {
+	for _, p := range a.playing {
+		a.savePosition(p)
+		p.detach()
+	}
+	a.stopAudio()
+	if a.subscriptions.loading {
+		a.saveFeed() // the channels loaded so far
+	}
 }
 
 // post schedules update to run on the UI goroutine.

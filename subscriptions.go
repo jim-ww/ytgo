@@ -93,6 +93,11 @@ func (a *app) toggleHideWatched() {
 	}
 }
 
+func (a *app) saveFeed() {
+	// Without a cache the next start only takes longer.
+	_ = feedCache{Videos: a.feed, Checks: a.feedChecks}.save(a.cfg.DataPath)
+}
+
 // refreshFeed loads the feed because the user asks for it.
 func (a *app) refreshFeed() {
 	if a.loadFeed(true) == 0 && len(a.library.Subscriptions) > 0 {
@@ -137,8 +142,7 @@ func (a *app) loadFeed(asked bool) int {
 	finish := func() {
 		l.abort()
 		a.showFeed(a.feed)
-		// Without a cache the next start only takes longer.
-		_ = feedCache{Videos: a.feed, Checks: a.feedChecks}.save(a.cfg.DataPath)
+		a.saveFeed()
 		switch len(failed) {
 		case 0:
 		case len(channels):
