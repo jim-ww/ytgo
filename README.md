@@ -118,6 +118,14 @@ ytgo reads `~/.config/ytgo/config.json`, or the file given with `-config`. All o
 
 Cookies are only needed for videos that YouTube does not play without an account, such as age-restricted ones. They are used by yt-dlp only, not for the searches ytgo makes itself. Set at most one of the two options.
 
+## Donate
+If ytgo saves you time or brings you joy, consider a small donation:
+
+**Monero (XMR)**
+`83YGRqP8uHed6NeegZQeX9ccCxbzoRHHEEi7pTwk4aqdJZEVXXA6NWtetnsEM2v33zFBBt3Rp6DNhU9qhJEGPspU14yN8t7`
+
+All donations are greatly appreciated and go directly toward keeping the project alive and adding new features.
+
 ## License
 
 [GPL-3.0](LICENSE)
