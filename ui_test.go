@@ -25,6 +25,7 @@ func TestMain(m *testing.M) {
 	if path := os.Getenv(fakeMPVLog); path != "" {
 		os.Exit(fakeMPV(path, os.Args[1:]))
 	}
+	progressInterval = 20 * time.Millisecond
 	os.Exit(m.Run())
 }
 
@@ -139,6 +140,7 @@ type ui struct {
 func newUI(t *testing.T, width, height int) *ui {
 	t.Helper()
 	dir := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", dir)
 	cfg, err := loadConfig("")
 	if err != nil {
 		t.Fatal(err)

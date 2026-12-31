@@ -14,10 +14,9 @@ import (
 	"unicode"
 )
 
-const (
-	progressInterval = time.Second
-	quitTimeout      = 3 * time.Second
-)
+const quitTimeout = 3 * time.Second
+
+var progressInterval = time.Second // shorter in tests
 
 // playback is an mpv process.
 type playback struct {
