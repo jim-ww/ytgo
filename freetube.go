@@ -61,6 +61,7 @@ type freetubeVideo struct {
 	TimeWatched   number `json:"timeWatched"` // milliseconds
 	LengthSeconds number `json:"lengthSeconds"`
 	ViewCount     number `json:"viewCount"`
+	WatchProgress number `json:"watchProgress"` // seconds
 }
 
 // number is a JSON number. FreeTube versions differ in how they store unknown
@@ -86,6 +87,7 @@ func (v freetubeVideo) video() video {
 	}
 	if v.TimeWatched > 0 {
 		out.WatchedAt = time.UnixMilli(int64(v.TimeWatched)).UTC()
+		out.Position = resumePosition(progress{position: int(v.WatchProgress), duration: int(v.LengthSeconds)})
 	}
 	return out
 }

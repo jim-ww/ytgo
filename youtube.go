@@ -37,6 +37,7 @@ type video struct {
 	PublishedAt time.Time `json:"published_at,omitzero"` // if known
 	Thumbnail   string    `json:"thumbnail"`
 	WatchedAt   time.Time `json:"watched_at,omitzero"` // in the history
+	Position    int       `json:"position,omitzero"`   // to resume at in seconds, in the history
 }
 
 func (v video) url() string { return "https://www.youtube.com/watch?v=" + v.ID }

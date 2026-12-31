@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
 	"io"
 	"slices"
@@ -200,8 +201,13 @@ func (a *app) drawList(lay layout) {
 		if a.library.isSaved(v.ID) {
 			x = a.print(x, y+1, lay.listWidth-x, "★ ", styleSaved)
 		}
-		if l != a.history && a.library.isWatched(v.ID) {
-			x = a.print(x, y+1, lay.listWidth-x, "✓ ", styleAccent)
+		if watched := a.library.watched(v.ID); watched != nil {
+			switch {
+			case watched.Position > 0:
+				x = a.print(x, y+1, lay.listWidth-x, "▶ "+formatDuration(int64(watched.Position))+" ", styleAccent)
+			case l != a.history:
+				x = a.print(x, y+1, lay.listWidth-x, "✓ ", styleAccent)
+			}
 		}
 		a.print(x, y+1, lay.listWidth-x, joinNonEmpty(" · ", v.Channel, v.Duration, v.Views, v.age()), styleDim)
 	}
@@ -283,15 +289,35 @@ func (a *app) drawStatus(lay layout) {
 		a.print(1, y, right-2, a.status, styleText)
 	case n > 0:
 		p := a.playing[n-1]
-		s := "Playing: "
-		if p.audioOnly {
-			s = "Playing audio: "
-		}
+		s := p.describe() + ": "
 		if n > 1 {
 			s = "(" + strconv.Itoa(n) + ") " + s
 		}
-		a.print(1, y, right-2, s+p.video.Title, styleAccent)
+		x := a.print(1, y, right-2, s, styleAccent)
+		a.print(x, y, right-1-x, p.video.Title, styleAccent)
 	}
+}
+
+// describe returns what p is doing, like "Playing audio 1:02 / 3:45".
+func (p *playback) describe() string {
+	now := p.progress
+	s := "Playing"
+	switch {
+	case p.conn != nil && !now.started:
+		s = "Starting"
+	case now.paused:
+		s = "Paused"
+	}
+	if p.audioOnly {
+		s += " audio"
+	}
+	if now.started {
+		s += " " + cmp.Or(formatDuration(int64(now.position)), "0:00")
+	}
+	if now.started && now.duration > 0 {
+		s += " / " + formatDuration(int64(now.duration))
+	}
+	return s
 }
 
 func (a *app) drawHints(lay layout) {

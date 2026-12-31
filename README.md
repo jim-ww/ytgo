@@ -70,6 +70,7 @@ ytgo reads `~/.config/ytgo/config.json`, or the file given with `-config`. All o
   "thumb_dir": "~/.cache/ytgo/thumbnails",
   "terminal_video": false,
   "search_history": true,
+  "resume": true,
   "videos_per_channel": 15,
   "feed_sort": "newest",
   "cookies_from_browser": "firefox"
@@ -82,6 +83,7 @@ ytgo reads `~/.config/ytgo/config.json`, or the file given with `-config`. All o
 | `thumb_dir` | `~/.cache/ytgo/thumbnails` | downloaded thumbnails, up to 200 MB |
 | `terminal_video` | `false` | play videos inside the terminal, like `-t` |
 | `search_history` | `true` | remember searches, to recall them with `↑` and complete them with `tab` |
+| `resume` | `true` | continue videos where they were stopped |
 | `videos_per_channel` | `15` | how many videos of each channel the feed shows, up to 15 |
 | `feed_sort` | `newest` | initial order of the feed: `newest`, `views` or `channel` |
 | `cookies_from_browser` | | play videos with the cookies of this browser, as in `yt-dlp --cookies-from-browser` |

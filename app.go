@@ -101,7 +101,12 @@ func (a *app) run(ctx context.Context, query string) error {
 	screen.SetTitle("ytgo")
 	a.screen = screen
 
-	defer a.stopAudio()
+	defer func() {
+		for _, p := range a.playing {
+			a.savePosition(p)
+		}
+		a.stopAudio()
+	}()
 
 	if query != "" {
 		a.search.input.set(query)
@@ -377,9 +382,22 @@ func (a *app) goBack() {
 	}
 }
 
+// refreshLibrary shows changes of the library. The selection stays on its
+// video, unless it is at the top.
 func (a *app) refreshLibrary() {
+	selected := make(map[*list]video)
+	for _, l := range []*list{a.playlist, a.history} {
+		if v, ok := l.current(); ok && l.selected > 0 {
+			selected[l] = v
+		}
+	}
 	a.showPlaylist(a.playlist.name)
 	a.history.setVideos(a.library.History)
+	for l, v := range selected {
+		if i := slices.IndexFunc(l.visible, func(other video) bool { return other.ID == v.ID }); i >= 0 {
+			l.moveTo(i)
+		}
+	}
 }
 
 func (a *app) submitSearch() {

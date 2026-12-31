@@ -1,21 +1,50 @@
 package main
 
 import (
-	"strings"
+	"io"
+	"net"
+	"slices"
 	"testing"
 )
 
-func TestFirstLogError(t *testing.T) {
-	const log = `[   0.004][v][cplayer] Command line options: '--vo=tct'
-[   0.500][i][e][odd] not an error
-[   3.120][e][ytdl_hook] ERROR: [youtube] AAAAAAAAAAA: This video is unavailable
-[   3.121][f][cplayer] Failed to recognize file format.
-`
-	const want = "[ytdl_hook] ERROR: [youtube] AAAAAAAAAAA: This video is unavailable"
-	if got := firstLogError(strings.NewReader(log)); got != want {
-		t.Errorf("got %q, want %q", got, want)
+func TestWatch(t *testing.T) {
+	ours, mpv := net.Pipe()
+	go io.Copy(io.Discard, mpv) // the commands
+	go func() {
+		io.WriteString(mpv, `{"request_id":0,"error":"success"}
+{"event":"property-change","id":1,"name":"duration"}
+{"event":"property-change","id":1,"name":"duration","data":100.5}
+{"event":"log-message","prefix":"cplayer","level":"error","text":"Oh no\n"}
+{"request_id":1,"error":"property unavailable"}
+{"request_id":1,"error":"success","data":42.7}
+{"request_id":1,"error":"success","data":42.9}
+{"event":"property-change","id":2,"name":"pause","data":true}
+{"event":"property-change","id":1,"name":"duration"}
+`)
+		mpv.Close()
+	}()
+	var got []progress
+	var errors string
+	watch(ours, func(p progress) { got = append(got, p) }, func(s string) { errors += s })
+	want := []progress{
+		{duration: 100},
+		{duration: 100, started: true, position: 42},
+		{duration: 100, started: true, position: 42, paused: true},
 	}
-	if got := firstLogError(strings.NewReader("[   0.004][v][cplayer] fine\n")); got != "" {
-		t.Errorf("got %q without errors", got)
+	if !slices.Equal(got, want) {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+	if want := "[cplayer] Oh no\n"; errors != want {
+		t.Errorf("errors are %q, want %q", errors, want)
+	}
+}
+
+func TestResumePosition(t *testing.T) {
+	for _, tt := range []struct{ position, duration, want int }{
+		{5, 100, 0}, {10, 100, 10}, {94, 100, 94}, {95, 100, 0}, {100, 100, 0},
+	} {
+		if got := resumePosition(progress{position: tt.position, duration: tt.duration}); got != tt.want {
+			t.Errorf("at %d of %d: got %d, want %d", tt.position, tt.duration, got, tt.want)
+		}
 	}
 }

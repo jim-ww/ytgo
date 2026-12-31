@@ -87,7 +87,23 @@ func (l *library) update(change func()) error {
 func (l *library) addHistory(v video) error {
 	return l.update(func() {
 		v.WatchedAt = time.Now().UTC()
+		v.Position = 0
+		if watched := l.watched(v.ID); watched != nil {
+			v.Position = watched.Position
+		}
 		l.History = append([]video{v}, without(l.History, v.ID)...)
+	})
+}
+
+// setPosition remembers where to resume a video of the history.
+func (l *library) setPosition(id string, position int) error {
+	if v := l.watched(id); v == nil || v.Position == position {
+		return nil
+	}
+	return l.update(func() {
+		if v := l.watched(id); v != nil {
+			v.Position = position
+		}
 	})
 }
 
@@ -108,7 +124,7 @@ func (l *library) setWatchLater(v video, saved bool) error {
 	return l.update(func() {
 		l.WatchLater = without(l.WatchLater, v.ID)
 		if saved {
-			v.WatchedAt = time.Time{}
+			v.WatchedAt, v.Position = time.Time{}, 0
 			l.WatchLater = append([]video{v}, l.WatchLater...)
 		}
 	})
@@ -138,7 +154,7 @@ func (l *library) addToPlaylist(name string, v video) error {
 			l.Playlists = append(l.Playlists, playlist{Name: name})
 		}
 		videos := l.playlist(name)
-		v.WatchedAt = time.Time{}
+		v.WatchedAt, v.Position = time.Time{}, 0
 		*videos = appendNew(*videos, []video{v})
 	})
 }
@@ -293,8 +309,14 @@ func (l *library) removeTag(channelID, tag string) error {
 	})
 }
 
-func (l *library) isWatched(id string) bool {
-	return slices.ContainsFunc(l.History, func(v video) bool { return v.ID == id })
+// watched returns the entry of a video in the history, or nil.
+func (l *library) watched(id string) *video {
+	for i := range l.History {
+		if l.History[i].ID == id {
+			return &l.History[i]
+		}
+	}
+	return nil
 }
 
 func (l *library) isSaved(id string) bool {

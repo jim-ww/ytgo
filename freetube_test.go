@@ -43,7 +43,7 @@ func TestImportFreetube(t *testing.T) {
 		want := video{
 			ID: "446E-r0rXHI", Title: "Go in 100 Seconds", Channel: "Fireship", ChannelID: "UCsBjURrPoezykLs9EqgamOA",
 			Duration: "2:30", Views: "2,397,423 views",
-			PublishedAt: time.UnixMilli(1633046400000).UTC(), WatchedAt: time.UnixMilli(1730000000000).UTC(),
+			PublishedAt: time.UnixMilli(1633046400000).UTC(), WatchedAt: time.UnixMilli(1730000000000).UTC(), Position: 99,
 		}
 		if lib.History[0] != want {
 			t.Errorf("video = %+v, want %+v", lib.History[0], want)

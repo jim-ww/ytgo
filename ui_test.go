@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -35,6 +36,32 @@ func fakeMPV(log string, args []string) int {
 	if strings.HasSuffix(args[len(args)-1], failingVideo) {
 		fmt.Println("cannot play this")
 		return 2
+	}
+	return fakePlayback()
+}
+
+// fakePlayback pretends to be 42 seconds into a video of 100 until told to
+// quit.
+func fakePlayback() int {
+	conn := os.NewFile(3, "ipc")
+	for lines := bufio.NewScanner(conn); lines.Scan(); {
+		var req struct {
+			Command []any
+			ID      int `json:"request_id"`
+		}
+		if err := json.Unmarshal(lines.Bytes(), &req); err != nil {
+			return 1
+		}
+		switch fmt.Sprintf("%v", req.Command) {
+		case "[quit]":
+			return 0
+		case "[observe_property 1 duration]":
+			fmt.Fprintln(conn, `{"event":"property-change","id":1,"name":"duration","data":100.5}`)
+		case "[get_property time-pos]":
+			fmt.Fprintf(conn, `{"request_id":%d,"error":"success","data":42.7}`+"\n", req.ID)
+		default:
+			fmt.Fprintf(conn, `{"request_id":%d,"error":"success"}`+"\n", req.ID)
+		}
 	}
 	return 0
 }
@@ -323,8 +350,12 @@ func TestUIPlay(t *testing.T) {
 	stopped := func() bool { return len(u.playing) == 0 }
 
 	u.press("/", "x", "enter", "a")
-	u.expect("Playing audio: Video number 1", "✓")
+	u.expect("Starting audio: Video number 1", "✓")
+	u.waitFor(func() bool { return u.playing[0].progress.started })
+	u.expect("Playing audio 0:42 / 1:40: Video number 1")
+	u.press("x")
 	u.waitFor(stopped)
+	u.expect("▶ 0:42")
 	args, err := os.ReadFile(log)
 	if err != nil {
 		t.Fatal(err)
@@ -338,6 +369,16 @@ func TestUIPlay(t *testing.T) {
 	u.expect("mpv: cannot play this")
 	u.press("4")
 	u.expect("Video number 2", "1/2")
+
+	u.press("j")
+	u.expect("2/2")
+	u.press("enter")
+	u.expect("Starting: Video number 1", "1/2") // follows the video to the top
+	u.press("x")
+	u.waitFor(stopped)
+	if args, err := os.ReadFile(log); err != nil || !strings.Contains(string(args), "--start=42") {
+		t.Errorf("resumed with %q, %v", args, err)
+	}
 }
 
 // The UI has to draw at any size, whatever is on it.

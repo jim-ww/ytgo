@@ -17,6 +17,7 @@ type config struct {
 	ThumbDir      string `json:"thumb_dir"`      // thumbnail cache
 	TerminalVideo bool   `json:"terminal_video"` // play video inside the terminal
 	SearchHistory bool   `json:"search_history"` // remember searches
+	Resume        bool   `json:"resume"`         // continue videos where they were stopped
 
 	VideosPerChannel int    `json:"videos_per_channel"` // in the subscription feed, up to 15
 	FeedSort         string `json:"feed_sort"`          // one of feedOrders
@@ -58,6 +59,7 @@ func loadConfig(path string) (config, error) {
 		DataPath:         defaultDataPath(),
 		ThumbDir:         defaultThumbDir(),
 		SearchHistory:    true,
+		Resume:           true,
 		VideosPerChannel: maxFeedVideos,
 		FeedSort:         feedOrders[0],
 	}
