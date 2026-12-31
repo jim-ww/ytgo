@@ -26,12 +26,17 @@ const (
 	// that videos are among them. Pages without results hold a message or two.
 	minUnknown = 5
 
-	// Opaque filters understood by the API.
-	paramsVideosOnly = "EgIQAQ=="
-	paramsVideosTab  = "EgZ2aWRlb3PyBgQKAjoA"
+	// An opaque filter understood by the API.
+	paramsVideosTab = "EgZ2aWRlb3PyBgQKAjoA"
 )
 
+// video is an entry of a list. Search results may be of another kind, using the
+// same fields for what is alike: Duration for the number of videos in a
+// playlist, and for a channel, Channel for its handle and Views for its
+// subscribers.
 type video struct {
+	kind kind // never stored, as the library only has videos
+
 	ID          string    `json:"id"`
 	Title       string    `json:"title"`
 	Channel     string    `json:"channel"`
@@ -45,8 +50,6 @@ type video struct {
 	WatchedAt   time.Time `json:"watched_at,omitzero"` // in the history
 	Position    int       `json:"position,omitzero"`   // to resume at in seconds, in the history
 }
-
-func (v video) url() string { return "https://www.youtube.com/watch?v=" + v.ID }
 
 func (v video) age() string {
 	if v.PublishedAt.IsZero() {
@@ -68,7 +71,7 @@ type page struct {
 	next   string
 	title  string // of a playlist
 
-	unknown int  // entries that are not videos
+	unknown int  // entries that could not be read
 	ytdlp   bool // listed by yt-dlp
 }
 
@@ -119,15 +122,20 @@ func newYouTube(cfg config) *youtube {
 	return y
 }
 
-// search returns videos matching query. A non-empty token fetches a later page.
-func (y *youtube) search(ctx context.Context, query, token string) (page, error) {
+// search returns what matches query, all of the given kind. A non-empty token
+// fetches a later page.
+func (y *youtube) search(ctx context.Context, query string, k kind, token string) (page, error) {
 	if token != "" {
 		return y.call(ctx, "search", map[string]any{"continuation": token})
 	}
-	req := map[string]any{"query": query, "params": paramsVideosOnly}
+	req := map[string]any{"query": query, "params": kinds[k].params}
 	p, err := y.call(ctx, "search", req)
 	if ytdlpMayHelp(err) {
-		if p, err = y.askYTDLP(ctx, fmt.Sprintf("ytsearch%d:%s", ytdlpVideos, query), ytdlpVideos, err); err == nil {
+		source := fmt.Sprintf("ytsearch%d:%s", ytdlpVideos, query)
+		if k != kindVideo {
+			source = youtubeURL + "/results?" + url.Values{"search_query": {query}, "sp": {kinds[k].params}}.Encode()
+		}
+		if p, err = y.askYTDLP(ctx, source, ytdlpVideos, err); err == nil {
 			y.remember("search", req, p)
 		}
 	}
@@ -452,9 +460,10 @@ type item struct {
 			} `json:"innertubeCommand"`
 		} `json:"continuationCommand"`
 	} `json:"continuationItemViewModel"`
-	Video    *videoRenderer `json:"videoRenderer"`
-	MixVideo *videoRenderer `json:"playlistPanelVideoRenderer"`
-	Lockup   *lockup        `json:"lockupViewModel"`
+	Video    *videoRenderer   `json:"videoRenderer"`
+	MixVideo *videoRenderer   `json:"playlistPanelVideoRenderer"`
+	Channel  *channelRenderer `json:"channelRenderer"`
+	Lockup   *lockup          `json:"lockupViewModel"`
 }
 
 func (p *page) add(items []item) {
@@ -470,10 +479,14 @@ func (p *page) add(items []item) {
 			p.next = it.ContinuationModel.Command.Command.Command.Token
 		case it.Video != nil:
 			p.addVideo(it.Video.video())
+		case it.Channel != nil:
+			p.addVideo(it.Channel.video())
 		case it.MixVideo != nil:
 			p.addVideo(it.MixVideo.video())
 		case it.Lockup != nil && it.Lockup.Type == "LOCKUP_CONTENT_TYPE_VIDEO":
 			p.addVideo(it.Lockup.video())
+		case it.Lockup != nil && it.Lockup.Image.Collection != nil:
+			p.addVideo(it.Lockup.playlist())
 		default:
 			p.unknown++
 		}
@@ -485,7 +498,7 @@ var videoID = regexp.MustCompile(`^[\w-]{11}$`)
 // addVideo drops entries with malformed IDs, which end up in file names and
 // mpv arguments.
 func (p *page) addVideo(v video) {
-	if videoID.MatchString(v.ID) {
+	if v.hasValidID() {
 		p.videos = append(p.videos, v)
 	} else {
 		p.unknown++
@@ -555,25 +568,49 @@ func (r *videoRenderer) video() video {
 	return v
 }
 
-// lockup is a video as found on the pages of channels and playlists.
+// channelRenderer is a channel as found in search results.
+type channelRenderer struct {
+	ID        string `json:"channelId"`
+	Title     text   `json:"title"`
+	Thumbnail struct {
+		Images images `json:"thumbnails"`
+	} `json:"thumbnail"`
+	// Despite their names, these usually hold the subscribers and the handle.
+	Videos      text `json:"videoCountText"`
+	Subscribers text `json:"subscriberCountText"`
+}
+
+func (r *channelRenderer) video() video {
+	v := video{
+		kind:      kindChannel,
+		ID:        r.ID,
+		Title:     r.Title.String(),
+		ChannelID: r.ID,
+		Thumbnail: r.Thumbnail.Images.largest(),
+	}
+	for _, s := range []string{r.Videos.String(), r.Subscribers.String()} {
+		switch {
+		case strings.HasPrefix(s, "@"):
+			v.Channel = s
+		case strings.Contains(s, "subscriber"):
+			v.Views = s
+		}
+	}
+	return v
+}
+
+// lockup is a video as found on the pages of channels and playlists, or a
+// playlist as found in search results. Courses and podcasts are playlists too.
 type lockup struct {
 	ID    string `json:"contentId"`
 	Type  string `json:"contentType"`
 	Image struct {
-		Thumbnail struct {
-			Image struct {
-				Sources images `json:"sources"`
-			} `json:"image"`
-			Overlays []struct {
-				Bottom struct {
-					Badges []struct {
-						Badge struct {
-							Text string `json:"text"`
-						} `json:"thumbnailBadgeViewModel"`
-					} `json:"badges"`
-				} `json:"thumbnailBottomOverlayViewModel"`
-			} `json:"overlays"`
-		} `json:"thumbnailViewModel"`
+		Thumbnail  lockupThumbnail `json:"thumbnailViewModel"`
+		Collection *struct {
+			Primary struct {
+				Thumbnail lockupThumbnail `json:"thumbnailViewModel"`
+			} `json:"primaryThumbnail"`
+		} `json:"collectionThumbnailViewModel"` // of a playlist
 	} `json:"contentImage"`
 	Metadata struct {
 		Model struct {
@@ -589,6 +626,37 @@ type lockup struct {
 			} `json:"metadata"`
 		} `json:"lockupMetadataViewModel"`
 	} `json:"metadata"`
+}
+
+type lockupThumbnail struct {
+	Image struct {
+		Sources images `json:"sources"`
+	} `json:"image"`
+	Overlays []struct {
+		Bottom struct {
+			Badges []badge `json:"badges"`
+		} `json:"thumbnailBottomOverlayViewModel"`
+		Badge struct {
+			Badges []badge `json:"thumbnailBadges"`
+		} `json:"thumbnailOverlayBadgeViewModel"`
+	} `json:"overlays"`
+}
+
+type badge struct {
+	Model struct {
+		Text string `json:"text"`
+	} `json:"thumbnailBadgeViewModel"`
+}
+
+// badge returns the text on the thumbnail, or "" if there is none.
+func (t *lockupThumbnail) badge() string {
+	s := ""
+	for _, o := range t.Overlays {
+		for _, b := range append(o.Bottom.Badges, o.Badge.Badges...) {
+			s = b.Model.Text
+		}
+	}
+	return s
 }
 
 type content struct {
@@ -627,6 +695,19 @@ func (l *lockup) channel() channel {
 	return channel{}
 }
 
+func (l *lockup) playlist() video {
+	ch, thumbnail := l.channel(), &l.Image.Collection.Primary.Thumbnail
+	return video{
+		kind:      kindPlaylist,
+		ID:        l.ID,
+		Title:     l.Metadata.Model.Title.Content,
+		Channel:   ch.Name,
+		ChannelID: ch.ID,
+		Duration:  thumbnail.badge(),
+		Thumbnail: thumbnail.Image.Sources.largest(),
+	}
+}
+
 func (l *lockup) video() video {
 	ch := l.channel()
 	v := video{
@@ -634,12 +715,8 @@ func (l *lockup) video() video {
 		Channel:   ch.Name,
 		ChannelID: ch.ID,
 		Title:     l.Metadata.Model.Title.Content,
+		Duration:  l.Image.Thumbnail.badge(),
 		Thumbnail: l.Image.Thumbnail.Image.Sources.largest(),
-	}
-	for _, o := range l.Image.Thumbnail.Overlays {
-		for _, b := range o.Bottom.Badges {
-			v.Duration = b.Badge.Text
-		}
 	}
 	// The last row reads "13K", "2y ago".
 	if rows := l.Metadata.Model.Metadata.Model.Rows; len(rows) > 0 {

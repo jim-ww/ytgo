@@ -143,6 +143,9 @@ func (a *app) drawInput(lay layout) {
 	switch a.tab {
 	case a.search:
 		placeholder = "Search YouTube, or paste the link of a playlist"
+		if a.searchKind != kindVideo {
+			placeholder = "Search YouTube for " + a.searchKind.String()
+		}
 	case a.channel, a.online:
 		placeholder = "Filter loaded videos"
 	}
@@ -240,13 +243,14 @@ func (a *app) drawPreview(lay layout, v video) thumbnail {
 		if lay.stacked {
 			cols, rows = area.width/2, area.height
 		}
-		// 16:9 like the video, in whole sixels, which are 6 pixels high.
+		// As high as a video of 16:9 can be, in whole sixels, which are 6 pixels high.
 		h := min(cols*cellW*9/16, rows*cellH)
 		h -= h % 6
 		if h > 0 {
-			w := h * 16 / 9
+			key := newImageKey(v, h)
+			w := key.width
 			thumb = thumbnail{
-				image: imageKey{id: v.ID, width: w, height: h},
+				image: key,
 				area:  rect{area.x, area.y, (w + cellW - 1) / cellW, (h + cellH - 1) / cellH},
 			}
 			if lay.stacked {
@@ -272,7 +276,7 @@ func (a *app) drawPreview(lay layout, v video) thumbnail {
 	}
 	name := v.Channel
 	if sub := a.library.subscription(v.ChannelID); sub != nil {
-		name += " (" + joinNonEmpty(": ", "subscribed", strings.Join(sub.Tags, ", ")) + ")"
+		name = joinNonEmpty(" ", name, "("+joinNonEmpty(": ", "subscribed", strings.Join(sub.Tags, ", "))+")")
 	}
 	for _, s := range []string{name, v.Duration, v.Views, v.age()} {
 		if s != "" && y < bottom {
@@ -351,7 +355,7 @@ func (a *app) drawHints(lay layout) {
 	case a.picker != nil:
 		hints = [][2]string{{"enter", "select"}, {"↑ ↓", "move"}, {"esc", "close"}}
 	case a.typing && a.tab == a.search:
-		hints = [][2]string{{"enter", "search"}, {"esc", "back to list"}, {"ctrl+c", "quit"}}
+		hints = [][2]string{{"enter", "search"}, {"ctrl+t", "search " + a.searchKind.next().String()}, {"esc", "back to list"}, {"ctrl+c", "quit"}}
 		if a.cfg.SearchHistory && len(a.library.Searches) > 0 {
 			hints = slices.Insert(hints, 1, [2]string{"↑ ↓", "past searches"})
 		}
@@ -444,7 +448,7 @@ func (a *app) loadImages(rows int) {
 		}
 	}
 	add(a.tab, 2, -2, 3, 4, -3, rows, -rows)
-	a.images.want(a.ctx, videos, size.width, size.height)
+	a.images.want(a.ctx, videos, size.height)
 }
 
 // drawThumbnail writes the image straight to the terminal. It has to follow

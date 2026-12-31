@@ -125,7 +125,7 @@ func testVideo(i int) video {
 }
 
 // fakeYouTube answers searches with videos 1 to 20, then 21 to 25. The query
-// "broken" fails. Every channel has two videos in its feed.
+// "broken" fails. Searches for playlists and channels find two. Every channel has two videos in its feed.
 func fakeYouTube(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path == "/oembed" {
 		if strings.HasSuffix(r.URL.Query().Get("url"), failingVideo) {
@@ -152,7 +152,7 @@ func fakeYouTube(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var req struct{ Query, Continuation, BrowseID string }
+	var req struct{ Query, Params, Continuation, BrowseID string }
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Query == "broken" || req.BrowseID == "UCbroken" {
 		w.WriteHeader(http.StatusTeapot)
 		return
@@ -166,7 +166,21 @@ func fakeYouTube(w http.ResponseWriter, r *http.Request) {
 		items = append(items, fmt.Sprintf(`{"videoRenderer":{"videoId":%q,"title":{"simpleText":%q},"longBylineText":{"runs":[
 			{"text":%q,"navigationEndpoint":{"browseEndpoint":{"browseId":%q}}}]}}}`, v.ID, v.Title, v.Channel, v.ChannelID))
 	}
-	if req.Continuation == "" {
+	switch req.Params {
+	case kinds[kindPlaylist].params:
+		items = nil
+		for i := range 2 {
+			items = append(items, fmt.Sprintf(`{"lockupViewModel":{"contentId":"PL%010d","contentImage":{"collectionThumbnailViewModel":{}},
+				"metadata":{"lockupMetadataViewModel":{"title":{"content":"Playlist number %[1]d"}}}}}`, i))
+		}
+	case kinds[kindChannel].params:
+		items = nil
+		for i := range 2 {
+			items = append(items, fmt.Sprintf(`{"channelRenderer":{"channelId":"UC%022d","title":{"simpleText":"Found channel %[1]d"},
+				"videoCountText":{"simpleText":"1K subscribers"},"subscriberCountText":{"simpleText":"@found%[1]d"}}}`, i))
+		}
+	}
+	if req.Continuation == "" && req.Params != kinds[kindPlaylist].params && req.Params != kinds[kindChannel].params {
 		items = append(items, `{"continuationItemRenderer":{"continuationEndpoint":{"continuationCommand":{"token":"more"}}}}`)
 	}
 	title := ""
@@ -334,6 +348,38 @@ func TestUISearch(t *testing.T) {
 	u.expect("418")
 	u.press("/", "ctrl+u", "up", "up")
 	u.expect("/ golang")
+}
+
+func TestUISearchKinds(t *testing.T) {
+	log := installFakeMPV(t)
+	u := newUI(t, 160, 20)
+	u.press("/", "ctrl+t")
+	u.expect("1 Search: playlists", "Search YouTube for playlists", "ctrl+t search channels")
+	u.press("golang", "enter")
+	u.expect("▌ Playlist number 0", "1/2", "enter open", "f search channels")
+	u.refuse("enter play", "a audio", "p add to playlist")
+	u.press("a", "w", "p", "P", "v") // are for videos
+	if _, err := os.Stat(log); err == nil || u.picker != nil || len(u.library.WatchLater) > 0 {
+		t.Error("a playlist was used as a video")
+	}
+	u.press("j", "enter")
+	u.expect("5 Title of PL0000000001", "Video number 1", "enter play")
+	u.press("esc")
+	u.expect("▌ Playlist number 1")
+
+	u.press("f") // with the same query
+	u.expect("1 Search: channels", "▌ Found channel 0", "@found0 · 1K subscribers", "f search videos")
+	u.press("s")
+	u.expect("Subscribed to Found channel 0", "@found0 (subscribed)")
+	u.click(5, listTop+itemHeight)
+	u.click(5, listTop+itemHeight)
+	u.expect("5 Found channel 1", "Video number 1")
+	u.press("esc", "y")
+	u.expect("Copied https://www.youtube.com/channel/UC0000000000000000000001")
+
+	u.press("f")
+	u.expect("▌ Video number 1", "enter play")
+	u.refuse("Search: ")
 }
 
 func TestUIPlaylistLink(t *testing.T) {

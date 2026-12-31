@@ -38,6 +38,9 @@ type app struct {
 	tab           *list
 	previous      *list // tab to return to from channel
 
+	searchKind kind
+	query      string // searched for last
+
 	recalled int    // position in the past searches, 0 being draft
 	draft    string // what was typed before recalling a search
 
@@ -216,6 +219,10 @@ func (a *app) handleInputKey(key string, ev *tcell.EventKey) {
 		}
 	}
 	switch key {
+	case "ctrl+t":
+		if a.tab == a.search {
+			a.cycleSearchKind()
+		}
 	case "enter":
 		if a.tab != a.search {
 			a.typing = false
@@ -422,9 +429,12 @@ func (a *app) click(x, y int, when time.Time) {
 	a.moveTo(i)
 	if v, ok := a.tab.current(); ok && double {
 		a.lastClick = time.Time{}
-		if a.tab == a.playlists {
+		switch {
+		case a.tab == a.playlists:
 			a.openPlaylist()
-		} else {
+		case v.kind != kindVideo:
+			a.openFound(v)
+		default:
 			a.play([]video{v}, false)
 		}
 	}
@@ -532,9 +542,15 @@ func (a *app) submitSearch() {
 		a.openOnline(id, "Playlist", videoID)
 		return
 	}
-	a.search.empty = fmt.Sprintf("No videos found for %q", query)
+	a.query = query
+	a.runSearch()
+}
+
+func (a *app) runSearch() {
+	query, k := a.query, a.searchKind
+	a.search.empty = fmt.Sprintf("No %s found for %q", k, query)
 	a.search.reset(func(ctx context.Context, token string) (page, error) {
-		return a.youtube.search(ctx, query, token)
+		return a.youtube.search(ctx, query, k, token)
 	})
 	a.loadMore(a.search)
 }
@@ -559,7 +575,7 @@ func (a *app) openChannel(ch channel) {
 		return
 	}
 	if ch.ID == "" {
-		a.status = "This video has no channel to open"
+		a.status = "There is no channel to open"
 		return
 	}
 	if a.channel != nil {
@@ -585,10 +601,10 @@ func (a *app) currentChannel() (channel, bool) {
 	}
 	v, ok := a.tab.current()
 	if ok && v.ChannelID == "" {
-		a.status = "The channel of this video is unknown"
+		a.status = "The channel is unknown"
 		return channel{}, false
 	}
-	return channel{ID: v.ChannelID, Name: v.Channel}, ok
+	return v.channel(), ok
 }
 
 // moveTo selects a video and fetches the next page when the end gets close.

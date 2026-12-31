@@ -8,13 +8,14 @@ import (
 
 // binding is what a key does while the list has the focus.
 type binding struct {
-	keys  []string // as named by keyName
-	label string   // to show for keys, if not the first one
-	help  string
-	hint  string // for the bottom of the screen, if it should be there
-	off   bool   // whether it does not apply at the moment
-	video bool   // whether it is for videos, so not for the list of playlists
-	run   func()
+	keys   []string // as named by keyName
+	label  string   // to show for keys, if not the first one
+	help   string
+	hint   string // for the bottom of the screen, if it should be there
+	off    bool   // whether it does not apply at the moment
+	video  bool   // whether it is only for videos
+	online bool   // whether it is for anything on YouTube, so not for the list of playlists
+	run    func()
 }
 
 func (b binding) name() string {
@@ -49,6 +50,7 @@ func (a *app) bindings() []binding {
 			}
 		}
 	}
+	current, _ := a.tab.current()
 	playKeys := []string{"enter", "l", "right"}
 	playing := a.controlled()
 	if playing == nil {
@@ -64,6 +66,7 @@ func (a *app) bindings() []binding {
 
 	all := []binding{
 		{keys: []string{"enter", "l", "right"}, help: "open playlist, in the list of them", hint: "open", off: notPlaylists, run: a.openPlaylist},
+		{keys: []string{"enter", "l", "right"}, help: "open playlist or channel, when searching for them", hint: "open", off: !notPlaylists || current.kind == kindVideo, run: withVideo(a.openFound)},
 		{keys: playKeys, video: true, help: "play video", hint: "play", run: withVideo(func(v video) { a.play([]video{v}, false) })},
 		{keys: []string{"x"}, help: "stop playback", hint: "stop", off: len(a.playing) == 0, run: a.stopPlayback},
 		{keys: []string{" "}, label: "space", help: "pause playback, or continue", hint: "pause", off: playing == nil, run: control("cycle", "pause")},
@@ -88,18 +91,19 @@ func (a *app) bindings() []binding {
 		{keys: []string{"D"}, help: "delete playlist", hint: "delete", off: a.changeablePlaylist() == "", run: a.deletePlaylist},
 
 		{keys: []string{"/", "i"}, help: "search, or filter outside the search tab", hint: "search", run: func() { a.typing = true }},
+		{keys: []string{"f", "ctrl+t"}, help: "search for videos, playlists or channels", hint: "search " + a.searchKind.next().String(), off: a.tab != a.search, run: a.cycleSearchKind},
 		{keys: []string{"?"}, help: "show this help", hint: "help", run: a.showHelp},
 		{keys: []string{"q"}, help: "quit", hint: "quit", run: func() { a.quitting = true }},
-		{keys: []string{"y"}, video: true, help: "copy link", hint: "copy link", run: withVideo(a.copyLink)},
+		{keys: []string{"y"}, online: true, help: "copy link", hint: "copy link", run: withVideo(a.copyLink)},
 		{keys: []string{"a"}, video: true, help: "play audio only", hint: "audio", run: withVideo(func(v video) { a.play([]video{v}, true) })},
 		{keys: []string{"v"}, video: true, help: "play video in another quality, once", hint: "quality", run: withVideo(a.pickQuality)},
 		{keys: []string{"w"}, video: true, help: "add to or remove from watch later", hint: "watch later", run: withVideo(a.toggleWatchLater)},
 		{keys: []string{"p"}, video: true, help: "add to playlist, or to a new one", hint: "add to playlist", run: withVideo(a.pickPlaylistFor)},
 		{keys: []string{"P"}, video: true, help: "play this video and all below it", hint: "play all", run: func() { a.playFrom(false) }},
 		{keys: []string{"A"}, video: true, help: "the same, audio only", run: func() { a.playFrom(true) }},
-		{keys: []string{"c"}, video: true, help: "open channel", hint: "channel", run: withVideo(func(v video) { a.openChannel(channel{ID: v.ChannelID, Name: v.Channel}) })},
-		{keys: []string{"s"}, video: true, help: "subscribe to channel, or unsubscribe", hint: "subscribe", run: withChannel(a.toggleSubscription)},
-		{keys: []string{"t"}, video: true, help: "tag channel", hint: "tag channel", run: withChannel(a.pickTagsFor)},
+		{keys: []string{"c"}, online: true, help: "open channel", hint: "channel", run: withVideo(func(v video) { a.openChannel(v.channel()) })},
+		{keys: []string{"s"}, online: true, help: "subscribe to channel, or unsubscribe", hint: "subscribe", run: withChannel(a.toggleSubscription)},
+		{keys: []string{"t"}, online: true, help: "tag channel", hint: "tag channel", run: withChannel(a.pickTagsFor)},
 		{keys: []string{"o"}, help: "open a subscribed channel", hint: "open channel", run: a.pickChannel},
 
 		{keys: []string{"tab"}, label: "tab, 1-6", help: "switch tab", run: func() { a.cycleTab(1) }},
@@ -115,7 +119,7 @@ func (a *app) bindings() []binding {
 		{keys: []string{"ctrl+l"}, help: "redraw", run: a.redraw},
 	}
 	for i, b := range all {
-		all[i].off = b.off || b.video && a.tab == a.playlists
+		all[i].off = b.off || !notPlaylists && (b.video || b.online) || b.video && current.kind != kindVideo
 	}
 	return all
 }

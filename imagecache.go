@@ -15,6 +15,15 @@ type imageKey struct {
 	width, height int // in pixels
 }
 
+// newImageKey returns the key for the thumbnail of v in the given height. Those
+// of channels are square.
+func newImageKey(v video, height int) imageKey {
+	if v.kind == kindChannel {
+		return imageKey{v.ID, height, height}
+	}
+	return imageKey{v.ID, height * 16 / 9, height}
+}
+
 // imageCache keeps encoded thumbnails in memory and loads them ahead of time.
 // Like the rest of the UI state, it belongs to the UI goroutine.
 type imageCache struct {
@@ -41,10 +50,10 @@ func (c *imageCache) get(key imageKey) []byte { return c.images[key] }
 // want loads the images of videos, most important first, and gives up on any
 // others. It starts only a few at a time, so it has to be called again when
 // one arrives.
-func (c *imageCache) want(ctx context.Context, videos []video, width, height int) {
+func (c *imageCache) want(ctx context.Context, videos []video, height int) {
 	keys := make([]imageKey, len(videos))
 	for i, v := range videos {
-		keys[i] = imageKey{v.ID, width, height}
+		keys[i] = newImageKey(v, height)
 	}
 	for key, cancel := range c.loading {
 		if !slices.Contains(keys, key) {

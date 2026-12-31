@@ -2,7 +2,7 @@
 
 # ytgo
 
-A small YouTube client for the terminal. Search, subscribe and keep playlists without an account: everything is stored locally, and [mpv](https://mpv.io) plays the videos.
+A small YouTube client for the terminal. Search for videos, playlists and channels, subscribe and keep playlists without an account: everything is stored locally, and [mpv](https://mpv.io) plays the videos.
 
 ![Searching for a video and playing it in the terminal](.assets/preview_v2.gif)
 
@@ -42,6 +42,7 @@ Press `?` for all keys. The most important ones:
 | Key | Action |
 | --- | --- |
 | `/` | search or open the link of a playlist, or filter the list in other tabs |
+| `f`, `ctrl+t` | search for videos, playlists or channels |
 | `enter`, `a` | play video, play audio only |
 | `v` | play in another quality, once |
 | `space`, `x` | pause, stop playback |

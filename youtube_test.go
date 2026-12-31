@@ -62,7 +62,7 @@ func serve(t *testing.T, status int, response string) (*youtube, *map[string]any
 func TestSearch(t *testing.T) {
 	yt, request := serve(t, http.StatusOK, searchResponse)
 
-	p, err := yt.search(t.Context(), "golang", "")
+	p, err := yt.search(t.Context(), "golang", kindVideo, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,7 +86,7 @@ func TestSearch(t *testing.T) {
 		t.Errorf("sent query %v", got)
 	}
 
-	if _, err := yt.search(t.Context(), "golang", "more"); err != nil {
+	if _, err := yt.search(t.Context(), "golang", kindVideo, "more"); err != nil {
 		t.Fatal(err)
 	}
 	if got := (*request)["continuation"]; got != "more" {
@@ -116,6 +116,37 @@ func TestChannelVideos(t *testing.T) {
 	}
 	if p.next != "" {
 		t.Errorf("next = %q on the last page", p.next)
+	}
+}
+
+func TestSearchKinds(t *testing.T) {
+	section := `{"contents":{"twoColumnSearchResultsRenderer":{"primaryContents":{"sectionListRenderer":{"contents":[{"itemSectionRenderer":{"contents":[%s]}}]}}}}}`
+	thumbnail := `{"image":{"sources":[{"url":"cover"}]},"overlays":[{"thumbnailOverlayBadgeViewModel":{"thumbnailBadges":[{"thumbnailBadgeViewModel":{"text":"24 lessons"}}]}},{}]}`
+	link := `"commandRuns":[{"onTap":{"innertubeCommand":{"browseEndpoint":{"browseId":"UC123"}}}}]`
+	for _, tt := range []struct {
+		kind           kind
+		params, result string
+		want           video
+	}{
+		{kindPlaylist, "EgIQAw==", `{"lockupViewModel":{"contentId":"PL0123456789","contentType":"LOCKUP_CONTENT_TYPE_COURSE",
+			"contentImage":{"collectionThumbnailViewModel":{"primaryThumbnail":{"thumbnailViewModel":` + thumbnail + `}}},
+			"metadata":{"lockupMetadataViewModel":{"title":{"content":"Learn Go"},"metadata":{"contentMetadataViewModel":{"metadataRows":[
+				{"metadataParts":[{"text":{"content":"Nana",` + link + `}},{"text":{"content":"Course",` + link + `}}]}]}}}}}}`,
+			video{kind: kindPlaylist, ID: "PL0123456789", Title: "Learn Go", Channel: "Nana", ChannelID: "UC123", Duration: "24 lessons", Thumbnail: "cover"}},
+		{kindChannel, "EgIQAg==", `{"channelRenderer":{"channelId":"UCsBjURrPoezykLs9EqgamOA","title":{"simpleText":"Fireship"},
+			"thumbnail":{"thumbnails":[{"url":"small"},{"url":"large"}]},
+			"videoCountText":{"simpleText":"4M subscribers"},"subscriberCountText":{"simpleText":"@Fireship"}}},
+			{"channelRenderer":{"channelId":"../../../etc"}}`,
+			video{kind: kindChannel, ID: "UCsBjURrPoezykLs9EqgamOA", Title: "Fireship", Channel: "@Fireship", ChannelID: "UCsBjURrPoezykLs9EqgamOA", Views: "4M subscribers", Thumbnail: "large"}},
+	} {
+		yt, request := serve(t, http.StatusOK, strings.Replace(section, "%s", tt.result, 1))
+		p, err := yt.search(t.Context(), "golang", tt.kind, "")
+		if err != nil || !slices.Equal(p.videos, []video{tt.want}) {
+			t.Errorf("%s: got %+v, %v, want %+v", tt.kind, p.videos, err, tt.want)
+		}
+		if got := (*request)["params"]; got != tt.params {
+			t.Errorf("%s: sent params %v, want %s", tt.kind, got, tt.params)
+		}
 	}
 }
 
@@ -162,7 +193,7 @@ func TestPlaylistVideos(t *testing.T) {
 
 func TestSearchError(t *testing.T) {
 	yt, _ := serve(t, http.StatusTooManyRequests, "")
-	if _, err := yt.search(t.Context(), "golang", ""); err == nil {
+	if _, err := yt.search(t.Context(), "golang", kindVideo, ""); err == nil {
 		t.Error("no error for status 429")
 	}
 }
@@ -183,11 +214,11 @@ func TestUnexpectedResponse(t *testing.T) {
 	t.Setenv("PATH", "") // no yt-dlp to help out
 	for _, tt := range tests {
 		yt, _ := serve(t, http.StatusOK, tt.response)
-		_, err := yt.search(t.Context(), "golang", "")
+		_, err := yt.search(t.Context(), "golang", kindVideo, "")
 		if (err != nil) != (tt.want != "") || err != nil && !strings.Contains(err.Error(), tt.want) {
 			t.Errorf("%s: got error %v, want %q", tt.name, err, tt.want)
 		}
-		if _, err := yt.search(t.Context(), "golang", "more"); err != nil {
+		if _, err := yt.search(t.Context(), "golang", kindVideo, "more"); err != nil {
 			t.Errorf("%s, as a later page: %v", tt.name, err)
 		}
 	}
@@ -211,7 +242,7 @@ echo '{"id":"446E-r0rXHI","title":"Other","channel":null,"duration":null,"view_c
 	t.Setenv("PATH", dir)
 	for _, status := range []int{http.StatusOK, http.StatusBadRequest} {
 		yt, _ := serve(t, status, `{"contents":{"newResults":{}}}`)
-		p, err := yt.search(t.Context(), "golang", "")
+		p, err := yt.search(t.Context(), "golang", kindVideo, "")
 		want := []video{
 			{ID: "yyUHQIec83I", Title: "Tutorial", Channel: "Nana", ChannelID: "UC123", Duration: "1:02", Views: "1,000 views", Thumbnail: "large"},
 			{ID: "446E-r0rXHI", Title: "Other"},
@@ -226,7 +257,7 @@ echo '{"id":"446E-r0rXHI","title":"Other","channel":null,"duration":null,"view_c
 
 		// The second time must not run it again.
 		before, _ := os.ReadFile(log)
-		p, err = yt.search(t.Context(), "golang", "")
+		p, err = yt.search(t.Context(), "golang", kindVideo, "")
 		if err != nil || !p.ytdlp || !slices.Equal(p.videos, want) {
 			t.Errorf("again: got %+v, %v", p, err)
 		}
@@ -258,7 +289,7 @@ func TestRecentPages(t *testing.T) {
 	yt, request := serve(t, http.StatusOK, searchResponse)
 	for i := range 3 {
 		*request = nil
-		p, err := yt.search(t.Context(), "golang", "")
+		p, err := yt.search(t.Context(), "golang", kindVideo, "")
 		if err != nil || len(p.videos) != 1 || p.next != "more" {
 			t.Fatalf("got %+v, %v", p, err)
 		}
@@ -270,7 +301,7 @@ func TestRecentPages(t *testing.T) {
 			t.Errorf("search %d: request made: %v", i+1, asked)
 		}
 	}
-	if yt.search(t.Context(), "rust", ""); *request == nil {
+	if yt.search(t.Context(), "rust", kindVideo, ""); *request == nil {
 		t.Error("no request for another search")
 	}
 }
@@ -299,11 +330,39 @@ func TestLive(t *testing.T) {
 	}
 	t.Run("search", func(t *testing.T) {
 		t.Setenv("PATH", "")
-		p, err := yt.search(t.Context(), "golang", "")
+		p, err := yt.search(t.Context(), "golang", kindVideo, "")
 		complete(t, p.videos, err)
-		p, err = yt.search(t.Context(), "golang", p.next)
+		p, err = yt.search(t.Context(), "golang", kindVideo, p.next)
 		complete(t, p.videos, err)
 	})
+	for _, k := range []kind{kindPlaylist, kindChannel} {
+		t.Run(k.String(), func(t *testing.T) {
+			path := os.Getenv("PATH")
+			check := func(p page, err error) {
+				t.Helper()
+				if err != nil || len(p.videos) < 10 {
+					t.Fatalf("got %+v, %v", p, err)
+				}
+				for _, v := range p.videos {
+					if v.kind != k || v.Title == "" || v.ChannelID == "" || v.Thumbnail == "" {
+						t.Errorf("incomplete: %+v", v)
+					}
+				}
+			}
+			t.Setenv("PATH", "")
+			p, err := yt.search(t.Context(), "golang", k, "")
+			check(p, err)
+			check(yt.search(t.Context(), "golang", k, p.next))
+
+			t.Setenv("PATH", path)
+			broken, _ := serve(t, http.StatusOK, `{}`)
+			p, err = broken.search(t.Context(), "golang", k, "")
+			check(p, err)
+			if !p.ytdlp {
+				t.Error("not from yt-dlp")
+			}
+		})
+	}
 	t.Run("channel", func(t *testing.T) {
 		t.Setenv("PATH", "")
 		p, err := yt.channelVideos(t.Context(), ch, "")
@@ -365,11 +424,11 @@ func TestDegradation(t *testing.T) {
 		if p, err := yt.channelVideos(t.Context(), ch, ""); err != nil || ids(p.videos) != "aaaaaaaaaaa" || p.videos[0].Channel != "One" {
 			t.Errorf("channel with status %d: got %+v, %v, want the feed", status, p.videos, err)
 		}
-		if _, err := yt.search(t.Context(), "golang", ""); err == nil {
+		if _, err := yt.search(t.Context(), "golang", kindVideo, ""); err == nil {
 			t.Errorf("no error for a search with status %d", status)
 		}
 		srv.Close()
-		if _, err := yt.search(t.Context(), "golang", ""); !errors.Is(err, errOffline) {
+		if _, err := yt.search(t.Context(), "golang", kindVideo, ""); !errors.Is(err, errOffline) {
 			t.Errorf("without a server: got %v, want %v", err, errOffline)
 		}
 	}

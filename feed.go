@@ -285,7 +285,9 @@ func (y *youtube) rss(ctx context.Context, query string, shorts bool) ([]video, 
 }
 
 // formatViews renders n like "1,234,567 views", or as nothing if unknown.
-func formatViews(n int64) string {
+func formatViews(n int64) string { return formatCount(n, "views") }
+
+func formatCount(n int64, unit string) string {
 	if n <= 0 {
 		return ""
 	}
@@ -293,7 +295,7 @@ func formatViews(n int64) string {
 	for i := len(s) - 3; i > 0; i -= 3 {
 		s = s[:i] + "," + s[i:]
 	}
-	return s + " views"
+	return s + " " + unit
 }
 
 // ago renders the time passed since t in its largest unit.

@@ -31,13 +31,13 @@ func TestImageCache(t *testing.T) {
 		}
 		isLoading := func(id string) bool { return c.loading[imageKey{id, 1, 1}] != nil }
 
-		c.want(t.Context(), []video{{ID: "a"}, {ID: "bad"}, {ID: "c"}, {ID: "d"}, {ID: "e"}}, 1, 1)
+		c.want(t.Context(), []video{{ID: "a"}, {ID: "bad"}, {ID: "c"}, {ID: "d"}, {ID: "e"}}, 1)
 		if len(c.loading) != maxLoading || isLoading("e") {
 			t.Errorf("loading %v, want the first %d", c.loading, maxLoading)
 		}
 
 		wanted := []video{{ID: "a"}, {ID: "bad"}}
-		c.want(t.Context(), wanted, 1, 1)
+		c.want(t.Context(), wanted, 1)
 		if len(c.loading) != 2 || !isLoading("a") || !isLoading("bad") {
 			t.Errorf("loading %v, want only a and bad", c.loading)
 		}
@@ -51,12 +51,12 @@ func TestImageCache(t *testing.T) {
 			t.Error("kept an image that is not wanted")
 		}
 
-		c.want(t.Context(), wanted, 1, 1)
+		c.want(t.Context(), wanted, 1)
 		if len(c.loading) != 0 {
 			t.Errorf("loading %v again", c.loading)
 		}
 		c.retry(imageKey{"bad", 1, 1})
-		c.want(t.Context(), wanted, 1, 1)
+		c.want(t.Context(), wanted, 1)
 		if len(c.loading) != 1 || !isLoading("bad") {
 			t.Errorf("loading %v, want a retry of bad", c.loading)
 		}

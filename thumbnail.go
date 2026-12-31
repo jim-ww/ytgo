@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/mattn/go-sixel"
@@ -104,8 +105,10 @@ func crop(r image.Rectangle, width, height int) image.Rectangle {
 }
 
 func (t *thumbnails) load(ctx context.Context, v video) ([]byte, error) {
-	if data, err := os.ReadFile(filepath.Join(t.dir, v.ID)); err == nil {
-		return data, nil
+	if v.kind == kindVideo {
+		if data, err := os.ReadFile(filepath.Join(t.dir, v.ID)); err == nil {
+			return data, nil
+		}
 	}
 	if t.savedOnly {
 		return nil, errNotSaved
@@ -113,9 +116,16 @@ func (t *thumbnails) load(ctx context.Context, v video) ([]byte, error) {
 	return t.fetch(ctx, v)
 }
 
-// fetch downloads the thumbnail of v, replacing the one on the disk.
+// fetch downloads the thumbnail of v, replacing the one on the disk. Those of
+// playlists and channels are not saved, as they change.
 func (t *thumbnails) fetch(ctx context.Context, v video) ([]byte, error) {
-
+	if v.kind != kindVideo {
+		url := v.Thumbnail
+		if strings.HasPrefix(url, "//") {
+			url = "https:" + url
+		}
+		return t.download(ctx, url)
+	}
 	// Not every video comes with a URL. Of the well-known ones, the large size
 	// may be missing, but the small one always exists.
 	base := "https://i.ytimg.com/vi/" + v.ID
