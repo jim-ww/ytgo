@@ -36,10 +36,11 @@ func main() {
 func run() error {
 	configPath := flag.String("config", "", "path to the config `file` (default "+defaultConfigPath()+")")
 	terminalVideo := flag.Bool("t", false, "play video inside the terminal")
-	importing := flag.Bool("import", false, "import the given files from FreeTube or Google Takeout and exit")
+	importing := flag.Bool("import", false, "import the given files from FreeTube, Google Takeout or OPML and exit")
+	exportPath := flag.String("export", "", "export the subscriptions to an OPML `file` and exit, - for the standard output")
 	showVersion := flag.Bool("version", false, "print the version and exit")
 	flag.Usage = func() {
-		fmt.Fprintf(flag.CommandLine.Output(), "Usage: ytgo [flags] [search query]\n       ytgo -import file...\n\n")
+		fmt.Fprintf(flag.CommandLine.Output(), "Usage: ytgo [flags] [search query]\n       ytgo -import file...\n       ytgo -export file\n\n")
 		flag.PrintDefaults()
 	}
 	flag.Parse()
@@ -64,6 +65,10 @@ func run() error {
 
 	if *importing {
 		return importFiles(os.Stdout, library, flag.Args())
+	}
+
+	if *exportPath != "" {
+		return exportOPML(os.Stdout, library, *exportPath)
 	}
 
 	if _, err := exec.LookPath("mpv"); err != nil {

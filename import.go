@@ -38,6 +38,8 @@ func (d *importData) read(data []byte) (bool, error) {
 	switch {
 	case len(data) == 0:
 		return false, nil
+	case bytes.Contains(data[:min(len(data), 1000)], []byte("<opml")):
+		return d.readOPML(data)
 	case bytes.HasPrefix(data, []byte("<")):
 		return false, errors.New("HTML is not supported, choose JSON for the history when exporting it")
 	case bytes.HasPrefix(data, []byte("{")), bytes.HasPrefix(data, []byte("[")):
@@ -47,7 +49,7 @@ func (d *importData) read(data []byte) (bool, error) {
 		return d.readFreetube(bytes.NewReader(data))
 	}
 	if !d.readTakeoutSubscriptions(bytes.NewReader(data)) {
-		return false, errors.New("not a file from FreeTube, or subscriptions or history from Google Takeout")
+		return false, errors.New("not a file from FreeTube, Google Takeout or an OPML list")
 	}
 	return true, nil
 }
