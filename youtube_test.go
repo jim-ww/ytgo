@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 const searchResponse = `{"contents":{"twoColumnSearchResultsRenderer":{"primaryContents":{"sectionListRenderer":{"contents":[
@@ -69,6 +70,12 @@ func TestSearch(t *testing.T) {
 		ID: "yyUHQIec83I", Title: "Golang Tutorial", Channel: "Nana", ChannelID: "UC123",
 		Duration: "3:24:59", Views: "2,564,663 views", Published: "5y ago", Thumbnail: "large",
 	}}
+	for i, v := range p.videos {
+		if v.age() != ago(parseAgo(v.Published, time.Now()), time.Now()) {
+			t.Errorf("published %q became %v", v.Published, v.PublishedAt)
+		}
+		p.videos[i].PublishedAt = time.Time{}
+	}
 	if !slices.Equal(p.videos, want) {
 		t.Errorf("videos = %+v, want %+v", p.videos, want)
 	}
@@ -98,6 +105,12 @@ func TestChannelVideos(t *testing.T) {
 		ID: "3tpGH3dsvAQ", Title: "Build a web server", Channel: "Go", ChannelID: "UC123",
 		Duration: "1:21", Views: "13K views", Published: "2y ago", Thumbnail: "large",
 	}}
+	for i, v := range p.videos {
+		if v.age() != ago(parseAgo(v.Published, time.Now()), time.Now()) {
+			t.Errorf("published %q became %v", v.Published, v.PublishedAt)
+		}
+		p.videos[i].PublishedAt = time.Time{}
+	}
 	if !slices.Equal(p.videos, want) {
 		t.Errorf("videos = %+v, want %+v", p.videos, want)
 	}

@@ -234,11 +234,23 @@ func (l *feedLoader) fromFeed(ctx context.Context, ch channel, noLong bool) ([]v
 // published.
 func (l *feedLoader) fromPage(ctx context.Context, ch channel) ([]video, error) {
 	p, err := l.youtube.channelPage(ctx, ch, "")
-	now := time.Now().UTC()
-	for i := range p.videos {
-		p.videos[i].PublishedAt = parseAgo(p.videos[i].Published, now)
-	}
 	return p.videos, err
+}
+
+// setDates turns relative dates of videos into rough ones, which stay true. They
+// were found when they were watched last, or else now.
+func setDates(videos []video, now time.Time) {
+	for i := range videos {
+		v := &videos[i]
+		if !v.PublishedAt.IsZero() || v.Published == "" {
+			continue
+		}
+		found := now
+		if !v.WatchedAt.IsZero() {
+			found = v.WatchedAt
+		}
+		v.PublishedAt = parseAgo(v.Published, found).UTC().Truncate(time.Second)
+	}
 }
 
 // keepDates replaces rough dates of videos by those already known.

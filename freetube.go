@@ -58,6 +58,7 @@ type freetubeVideo struct {
 	Author        string `json:"author"`
 	AuthorID      string `json:"authorId"`
 	Published     number `json:"published"`   // milliseconds
+	TimeAdded     number `json:"timeAdded"`   // milliseconds, in playlists
 	TimeWatched   number `json:"timeWatched"` // milliseconds
 	LengthSeconds number `json:"lengthSeconds"`
 	ViewCount     number `json:"viewCount"`
@@ -84,6 +85,9 @@ func (v freetubeVideo) video() video {
 	}
 	if v.Published > 0 {
 		out.PublishedAt = time.UnixMilli(int64(v.Published)).UTC()
+	}
+	if v.TimeAdded > 0 {
+		out.AddedAt = time.UnixMilli(int64(v.TimeAdded)).UTC()
 	}
 	if v.TimeWatched > 0 {
 		out.WatchedAt = time.UnixMilli(int64(v.TimeWatched)).UTC()

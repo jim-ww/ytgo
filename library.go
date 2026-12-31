@@ -58,6 +58,9 @@ func (l *library) load() error {
 		return fmt.Errorf("parse %s: %w", l.path, err)
 	}
 	*l = fresh
+	for videos := range l.lists() {
+		setDates(videos, time.Now()) // of those saved before ytgo did that
+	}
 	return nil
 }
 
@@ -88,7 +91,7 @@ func (l *library) update(change func()) error {
 func (l *library) addHistory(v video) error {
 	return l.update(func() {
 		v.WatchedAt = time.Now().UTC()
-		v.Position = 0
+		v.AddedAt, v.Position = time.Time{}, 0
 		if watched := l.watched(v.ID); watched != nil {
 			v.Position = watched.Position
 		}
@@ -177,7 +180,7 @@ func (l *library) setWatchLater(v video, saved bool) error {
 	return l.update(func() {
 		l.WatchLater = without(l.WatchLater, v.ID)
 		if saved {
-			v.WatchedAt, v.Position = time.Time{}, 0
+			v.AddedAt, v.WatchedAt, v.Position = time.Now().UTC(), time.Time{}, 0
 			l.WatchLater = append([]video{v}, l.WatchLater...)
 		}
 	})
@@ -217,7 +220,7 @@ func (l *library) addToPlaylist(name string, v video) error {
 			l.Playlists = append(l.Playlists, playlist{Name: name})
 		}
 		videos := l.playlist(name)
-		v.WatchedAt, v.Position = time.Time{}, 0
+		v.AddedAt, v.WatchedAt, v.Position = time.Now().UTC(), time.Time{}, 0
 		*videos = appendNew(*videos, []video{v})
 	})
 }

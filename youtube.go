@@ -37,9 +37,10 @@ type video struct {
 	ChannelID   string    `json:"channel_id"`
 	Duration    string    `json:"duration"`
 	Views       string    `json:"views"`
-	Published   string    `json:"published"`             // relative to when it was found
+	Published   string    `json:"published"`             // relative to when it was found, or "" if PublishedAt is exact
 	PublishedAt time.Time `json:"published_at,omitzero"` // if known
 	Thumbnail   string    `json:"thumbnail"`
+	AddedAt     time.Time `json:"added_at,omitzero"`   // in playlists
 	WatchedAt   time.Time `json:"watched_at,omitzero"` // in the history
 	Position    int       `json:"position,omitzero"`   // to resume at in seconds, in the history
 }
@@ -233,6 +234,7 @@ func (y *youtube) call(ctx context.Context, endpoint string, body map[string]any
 		return page{}, fmt.Errorf("%w (%w)", errUnexpected, err)
 	}
 	p := r.page()
+	setDates(p.videos, time.Now())
 	if _, more := body["continuation"]; !more {
 		if err := r.check(p); err != nil {
 			return p, err

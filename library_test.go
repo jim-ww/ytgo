@@ -2,9 +2,11 @@ package main
 
 import (
 	"errors"
+	"os"
 	"path/filepath"
 	"sync"
 	"testing"
+	"time"
 )
 
 func ids(videos []video) string {
@@ -132,5 +134,47 @@ func BenchmarkAddHistory(b *testing.B) {
 		if err := lib.addHistory(testVideo(1)); err != nil {
 			b.Fatal(err)
 		}
+	}
+}
+
+func TestLibraryDates(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "data.json")
+	const old = `{
+		"history": [{"id": "a", "published": "2 years ago", "watched_at": "2020-06-01T00:00:00Z"}],
+		"watch_later": [{"id": "b", "published": "3 days ago"}, {"id": "c", "published": "someday"}],
+		"playlists": [{"name": "Mix", "videos": [{"id": "d", "published": "1 day ago", "published_at": "2019-01-01T00:00:00Z"}]}]
+	}`
+	if err := os.WriteFile(path, []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	lib, err := openLibrary(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := lib.History[0].PublishedAt.Year(); got != 2018 {
+		t.Errorf("watched video is from %d, want 2018", got)
+	}
+	if days := time.Since(lib.WatchLater[0].PublishedAt).Hours() / 24; days < 2.9 || days > 3.1 {
+		t.Errorf("saved video is %f days old, want 3", days)
+	}
+	if got := lib.WatchLater[1].PublishedAt; !got.IsZero() {
+		t.Errorf("unknown date became %v", got)
+	}
+	if got := (*lib.playlist("Mix"))[0].PublishedAt.Year(); got != 2019 {
+		t.Errorf("known date became %d", got)
+	}
+
+	if err := lib.addToPlaylist("Mix", lib.History[0]); err != nil {
+		t.Fatal(err)
+	}
+	added := (*lib.playlist("Mix"))[1]
+	if time.Since(added.AddedAt) > time.Minute || !added.WatchedAt.IsZero() {
+		t.Errorf("added video is %+v", added)
+	}
+	if err := lib.addHistory(added); err != nil {
+		t.Fatal(err)
+	}
+	if got := lib.History[0].AddedAt; !got.IsZero() {
+		t.Errorf("history has the time %v of a playlist", got)
 	}
 }
