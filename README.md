@@ -42,7 +42,10 @@ Press `?` for all keys. The most important ones:
 | --- | --- |
 | `/` | search, or filter the list in other tabs |
 | `enter`, `a` | play video, play audio only |
-| `x` | stop playback |
+| `space`, `x` | pause, stop playback |
+| `,`, `.` | go back or skip 10 seconds |
+| `-`, `+` | volume |
+| `<`, `>` | previous or next video, when playing several |
 | `1`-`5`, `tab` | switch tab |
 | `s` | subscribe to the channel |
 | `w`, `p` | add to watch later, to a playlist |

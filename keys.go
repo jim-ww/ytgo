@@ -48,11 +48,24 @@ func (a *app) bindings() []binding {
 			}
 		}
 	}
+	playKeys := []string{"enter", "l", "right"}
+	playing := a.controlled()
+	if playing == nil {
+		playKeys = append(playKeys, " ")
+	}
+	control := func(command ...any) func() { return func() { playing.control(command...) } }
 	notFeed, notPlaylist := a.tab != a.subscriptions, a.tab != a.playlist
 
 	return []binding{
-		{keys: []string{"enter", " ", "l", "right"}, help: "play video", hint: "play", run: withVideo(func(v video) { a.play([]video{v}, false) })},
+		{keys: playKeys, help: "play video", hint: "play", run: withVideo(func(v video) { a.play([]video{v}, false) })},
 		{keys: []string{"x"}, help: "stop playback", hint: "stop", off: len(a.playing) == 0, run: a.stopPlayback},
+		{keys: []string{" "}, label: "space", help: "pause playback, or continue", hint: "pause", off: playing == nil, run: control("cycle", "pause")},
+		{keys: []string{","}, help: "go back 10 seconds", off: playing == nil, run: control("seek", -10)},
+		{keys: []string{"."}, help: "skip 10 seconds", off: playing == nil, run: control("seek", 10)},
+		{keys: []string{"<"}, help: "previous video, when playing several", off: playing == nil, run: control("playlist-prev")},
+		{keys: []string{">"}, help: "next video, when playing several", off: playing == nil, run: control("playlist-next")},
+		{keys: []string{"-"}, help: "lower the volume", off: playing == nil, run: control("add", "volume", -5)},
+		{keys: []string{"+", "="}, help: "raise the volume", off: playing == nil, run: control("add", "volume", 5)},
 
 		{keys: []string{"u"}, help: "undo the last removal", hint: "undo", off: a.undo == nil, run: func() { a.undo() }},
 

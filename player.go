@@ -122,6 +122,15 @@ func (a *app) stopPlayback() {
 	}
 }
 
+// controlled returns the playback that keys control, which is the one started
+// last, or nil if there is none or it cannot be controlled.
+func (a *app) controlled() *playback {
+	if n := len(a.playing); n > 0 && a.playing[n-1].conn != nil {
+		return a.playing[n-1]
+	}
+	return nil
+}
+
 // stopAudio stops audio, which has no window to close it with.
 func (a *app) stopAudio() {
 	for _, p := range a.playing {

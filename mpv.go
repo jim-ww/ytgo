@@ -38,6 +38,7 @@ type progress struct {
 	started            bool
 	paused             bool
 	position, duration int // in seconds, 0 if unknown
+	volume             int // compared to the normal 100 %
 }
 
 // mpvArgs returns the options that depend on cfg, and what to play.
@@ -211,6 +212,9 @@ func (p *playback) detach() {
 	}
 }
 
+// control sends mpv a command, if it can still take one.
+func (p *playback) control(command ...any) { _ = mpvCommand(p.conn, 0, command...) }
+
 // stop makes mpv quit, by force if it does not react.
 func (p *playback) stop() {
 	p.stopped = true
@@ -253,6 +257,7 @@ func watch(conn io.ReadWriter, sources []string, rec *recorder, notify func(prog
 	mpvCommand(conn, 0, "enable_event", "log-message")
 	mpvCommand(conn, 0, "observe_property", 1, "pause")
 	mpvCommand(conn, 0, "observe_property", 2, "playlist-pos")
+	mpvCommand(conn, 0, "observe_property", 3, "volume")
 
 	stop := make(chan struct{})
 	defer close(stop)
@@ -296,8 +301,10 @@ func watch(conn io.ReadWriter, sources []string, rec *recorder, notify func(prog
 			complain("[" + msg.Prefix + "] " + msg.Text)
 		case msg.Name == "pause":
 			now.paused, _ = decode[bool](msg.Data)
+		case msg.Name == "volume" && isNumber:
+			now.volume = int(number) - 100
 		case msg.Name == "playlist-pos" && isNumber && number >= 0 && int(number) != last.index:
-			now = progress{index: int(number), paused: last.paused}
+			now = progress{index: int(number), paused: last.paused, volume: last.volume}
 			rec.stop()
 		case msg.RequestID == pathID:
 			path, _ = decode[string](msg.Data)

@@ -53,7 +53,8 @@ func fakeMPV(log string, args []string) int {
 // fakePlayback pretends to be 42 seconds into a video of 100 until told to
 // quit. With several videos, it soon skips to the second one.
 func fakePlayback(sources []string) int {
-	path := sources[0]
+	path, position := sources[0], cmp.Or(os.Getenv(fakeMPVPosition), "42.7")
+	paused := false
 	conn := os.NewFile(3, "ipc")
 	os.NewFile(4, "other end").Close() // to exit along with the test
 	for lines := bufio.NewScanner(conn); lines.Scan(); {
@@ -67,6 +68,13 @@ func fakePlayback(sources []string) int {
 		switch fmt.Sprintf("%v", req.Command) {
 		case "[quit]":
 			return 0
+		case "[cycle pause]":
+			paused = !paused
+			fmt.Fprintf(conn, `{"event":"property-change","id":1,"name":"pause","data":%t}`+"\n", paused)
+		case "[seek 10]":
+			position = "52.7"
+		case "[add volume -5]":
+			fmt.Fprintln(conn, `{"event":"property-change","id":3,"name":"volume","data":95}`)
 		case "[get_property path]":
 			fmt.Fprintf(conn, `{"request_id":%d,"error":"success","data":%q}`+"\n", req.ID, path)
 		case "[get_property demuxer-cache-state]":
@@ -74,7 +82,7 @@ func fakePlayback(sources []string) int {
 		case "[get_property duration]":
 			fmt.Fprintf(conn, `{"request_id":%d,"error":"success","data":100.5}`+"\n", req.ID)
 		case "[get_property time-pos]":
-			fmt.Fprintf(conn, `{"request_id":%d,"error":"success","data":%s}`+"\n", req.ID, cmp.Or(os.Getenv(fakeMPVPosition), "42.7"))
+			fmt.Fprintf(conn, `{"request_id":%d,"error":"success","data":%s}`+"\n", req.ID, position)
 			if len(sources) > 1 {
 				path = sources[1]
 				fmt.Fprintln(conn, `{"event":"property-change","id":2,"name":"playlist-pos","data":1}`)
@@ -554,6 +562,28 @@ func TestUIPlayAll(t *testing.T) {
 	}
 	u.press("x")
 	u.waitFor(func() bool { return len(u.playing) == 0 })
+}
+
+func TestUIControl(t *testing.T) {
+	installFakeMPV(t)
+	u := newUI(t, 100, 20)
+	u.press("/", "x", "enter", "a")
+	now := func() progress { return u.playing[0].progress }
+	u.waitFor(func() bool { return now().started })
+	u.press(" ")
+	u.waitFor(func() bool { return now().paused })
+	u.expect("Paused audio 0:42 / 1:40: Video number 1", "space pause")
+	u.press(".", "-")
+	u.waitFor(func() bool { return now().position == 52 && now().volume == -5 })
+	u.press(" ")
+	u.waitFor(func() bool { return !now().paused })
+	u.expect("Playing audio 0:52 / 1:40 (volume 95%): Video number 1")
+	if len(u.playing) != 1 {
+		t.Errorf("%d playbacks, want 1", len(u.playing))
+	}
+	u.press("x")
+	u.waitFor(func() bool { return len(u.playing) == 0 })
+	u.refuse("space pause")
 }
 
 // The UI has to draw at any size, whatever is on it.

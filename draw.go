@@ -328,6 +328,9 @@ func (p *playback) describe() string {
 	if now.started && now.duration > 0 {
 		s += " / " + formatDuration(int64(now.duration))
 	}
+	if now.volume != 0 {
+		s += fmt.Sprintf(" (volume %d%%)", 100+now.volume)
+	}
 	return s
 }
 
