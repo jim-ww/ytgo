@@ -95,6 +95,21 @@ func (l *library) addHistory(v video) error {
 	})
 }
 
+// restoreHistory puts v back to where it was in the history, unless it has been
+// watched again.
+func (l *library) restoreHistory(v video) error {
+	return l.update(func() {
+		if l.watched(v.ID) != nil {
+			return
+		}
+		i := slices.IndexFunc(l.History, func(other video) bool { return other.WatchedAt.Before(v.WatchedAt) })
+		if i < 0 {
+			i = len(l.History)
+		}
+		l.History = slices.Insert(l.History, i, v)
+	})
+}
+
 // setPosition remembers where to resume a video of the history.
 func (l *library) setPosition(id string, position int) error {
 	if v := l.watched(id); v == nil || v.Position == position {
@@ -142,6 +157,16 @@ func (l *library) playlist(name string) *[]video {
 		}
 	}
 	return nil
+}
+
+// insertIntoPlaylist puts v at position i, moving it there if the playlist has it.
+func (l *library) insertIntoPlaylist(name string, i int, v video) error {
+	return l.update(func() {
+		if videos := l.playlist(name); videos != nil {
+			others := without(*videos, v.ID)
+			*videos = slices.Insert(others, min(i, len(others)), v)
+		}
+	})
 }
 
 // addToPlaylist appends v to a playlist, creating it if necessary.

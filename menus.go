@@ -69,10 +69,7 @@ func (a *app) pickPlaylistFor(v video) {
 		a.refreshLibrary()
 	}
 	remove := func(name string) {
-		if a.report(a.library.removeFromPlaylist(name, v.ID)) {
-			a.status = "Removed from " + name
-		}
-		a.refreshLibrary()
+		a.removeFrom(name, v)
 	}
 	var choices []choice
 	for _, name := range a.playlistNames() {

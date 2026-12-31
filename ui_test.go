@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -337,6 +338,34 @@ func TestUIFeedCache(t *testing.T) {
 	}
 	u.press("H", "H")
 	u.expect("1/2") // not watched to the end
+}
+
+func TestUIUndo(t *testing.T) {
+	u := newUI(t, 160, 24)
+	u.press("/", "x", "enter", "t", "news", "enter", "2", "s")
+	u.expect("Unsubscribed from Channel 1, press u to undo", "No videos yet")
+	u.press("u")
+	u.expect("Undone", "subscribed: news", "1/2")
+
+	for i := range 3 {
+		v := testVideo(i)
+		if err := errors.Join(u.library.addHistory(v), u.library.addToPlaylist("Mix", v)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	history, mix := ids(u.library.History), ids(*u.library.playlist("Mix"))
+	u.refreshLibrary()
+	u.press("4", "j", "d")
+	u.expect("Removed from history", "2/2")
+	u.press("u", "3", "o", "Mix", "enter", "j", "d")
+	u.expect("Removed from Mix")
+	u.press("u", "u") // the second one does nothing
+	if got := ids(u.library.History); got != history {
+		t.Errorf("history = %s, want %s", got, history)
+	}
+	if got := ids(*u.library.playlist("Mix")); got != mix {
+		t.Errorf("playlist = %s, want %s", got, mix)
+	}
 }
 
 func TestUIFilterAndHelp(t *testing.T) {

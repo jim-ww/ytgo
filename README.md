@@ -48,6 +48,7 @@ Press `?` for all keys. The most important ones:
 | `T`, `S`, `H`, `r` | in the subscriptions: choose a tag, sort, hide watched, refresh |
 | `w`, `p` | add to watch later, to a playlist |
 | `o` | open a subscribed channel, or another playlist |
+| `u` | undo the last removal, also of a subscription |
 | `c` | open the channel of the video |
 | `y` | copy the link |
 

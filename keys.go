@@ -54,6 +54,8 @@ func (a *app) bindings() []binding {
 		{keys: []string{"enter", " ", "l", "right"}, help: "play video", hint: "play", run: withVideo(func(v video) { a.play([]video{v}, false) })},
 		{keys: []string{"x"}, help: "stop playback", hint: "stop", off: len(a.playing) == 0, run: a.stopPlayback},
 
+		{keys: []string{"u"}, help: "undo the last removal", hint: "undo", off: a.undo == nil, run: func() { a.undo() }},
+
 		{keys: []string{"T"}, help: "choose which tag subscriptions show", hint: "tags", off: notFeed, run: a.pickFeedTag},
 		{keys: []string{"S"}, help: "sort subscriptions", hint: "sort", off: notFeed, run: a.cycleFeedSort},
 		{keys: []string{"H"}, help: "hide watched videos of subscriptions, or show them", hint: "hide watched", off: notFeed, run: a.toggleHideWatched},

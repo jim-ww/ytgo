@@ -8,17 +8,19 @@ import (
 )
 
 func (a *app) toggleSubscription(ch channel) {
-	subscribe := !a.library.isSubscribed(ch.ID)
-	if !a.report(a.library.setSubscribed(ch, subscribe)) {
+	sub := a.library.subscription(ch.ID)
+	if sub == nil {
+		if a.report(a.library.setSubscribed(ch, true)) {
+			a.status = "Subscribed to " + ch.Name
+			a.feedStale = true
+		}
 		return
 	}
-	if subscribe {
-		a.status = "Subscribed to " + ch.Name
-		a.feedStale = true
-		return
+	old := *sub // with its tags
+	if a.report(a.library.setSubscribed(old, false)) {
+		a.removed("Unsubscribed from "+old.Name, func() error { return a.library.setSubscribed(old, true) })
+		a.showFeed(a.feed) // which keeps the videos in case of an undo
 	}
-	a.status = "Unsubscribed from " + ch.Name
-	a.showFeed(withoutChannel(a.feed, ch.ID))
 }
 
 // showFeed makes videos the feed and lists those with the chosen tag in the
@@ -33,8 +35,9 @@ func (a *app) showFeed(videos []video) {
 		a.feedTag = "" // no longer in use
 	}
 	l.name = "Subscriptions"
-	if len(a.library.Subscriptions) > 0 {
-		l.empty = "No videos to show"
+	l.empty = "No videos to show"
+	if len(a.library.Subscriptions) == 0 {
+		l.empty = "No videos yet, press s on a video to subscribe to its channel"
 	}
 	switch {
 	case a.feedUntagged:
@@ -93,6 +96,7 @@ func (a *app) loadFeed() {
 	l := a.subscriptions
 	l.abort()
 	a.feedStale = false
+	a.feed = slices.DeleteFunc(a.feed, func(v video) bool { return !a.library.isSubscribed(v.ChannelID) })
 	channels := slices.Clone(a.library.Subscriptions)
 	if len(channels) == 0 {
 		return

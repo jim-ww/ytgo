@@ -49,6 +49,7 @@ type app struct {
 	pasting  bool
 	quitting bool
 	status   string // cleared by the next key press
+	undo     func() // brings back what was removed last, if anything
 
 	playing []*playback
 	preview preview
@@ -66,7 +67,7 @@ func newApp(cfg config, lib *library) *app {
 		updates:       make(chan func()),
 		search:        &list{name: "Search", empty: "Press / to search YouTube"},
 		playlist:      &list{name: watchLaterName},
-		subscriptions: &list{name: "Subscriptions", empty: "No videos yet, press s on a video to subscribe to its channel"},
+		subscriptions: &list{},
 		feedSort:      cfg.FeedSort,
 		hideWatched:   cfg.HideWatched,
 		feedStale:     true,
@@ -279,25 +280,51 @@ func (a *app) inputChanged() {
 }
 
 func (a *app) toggleWatchLater(v video) {
-	saved := !a.library.isSaved(v.ID)
-	if a.report(a.library.setWatchLater(v, saved)) {
-		if saved {
-			a.status = "Saved to watch later"
-		} else {
-			a.status = "Removed from watch later"
-		}
+	if a.library.isSaved(v.ID) {
+		a.removeFrom(watchLaterName, v)
+		return
+	}
+	if a.report(a.library.setWatchLater(v, true)) {
+		a.status = "Saved to watch later"
 	}
 	a.refreshLibrary()
 }
 
 // remove takes v out of the history or the open playlist.
 func (a *app) remove(v video) {
-	if a.tab == a.history {
-		a.report(a.library.removeHistory(v.ID))
-	} else {
-		a.report(a.library.removeFromPlaylist(a.playlist.name, v.ID))
+	if a.tab != a.history {
+		a.removeFrom(a.playlist.name, v)
+		return
+	}
+	if a.report(a.library.removeHistory(v.ID)) {
+		a.removed("Removed from history", func() error { return a.library.restoreHistory(v) })
 	}
 	a.refreshLibrary()
+}
+
+func (a *app) removeFrom(playlist string, v video) {
+	i := slices.IndexFunc(*a.library.playlist(playlist), func(other video) bool { return other.ID == v.ID })
+	if i < 0 {
+		return
+	}
+	v = (*a.library.playlist(playlist))[i]
+	if a.report(a.library.removeFromPlaylist(playlist, v.ID)) {
+		a.removed("Removed from "+playlist, func() error { return a.library.insertIntoPlaylist(playlist, i, v) })
+	}
+	a.refreshLibrary()
+}
+
+// removed tells the user about a removal, which restore reverts.
+func (a *app) removed(status string, restore func() error) {
+	a.status = status + ", press u to undo"
+	a.undo = func() {
+		a.undo = nil
+		if a.report(restore()) {
+			a.status = "Undone"
+		}
+		a.refreshLibrary()
+		a.showFeed(a.feed)
+	}
 }
 
 func (a *app) copyLink(v video) {
