@@ -66,7 +66,7 @@ Optional, in `~/.config/ytgo/config.json`:
 
 ```json
 {
-  "max_height": 1080,
+  "max_height": 720,
   "cookies_from_browser": "firefox"
 }
 ```
@@ -79,7 +79,7 @@ Optional, in `~/.config/ytgo/config.json`:
 | `thumb_cache_mb` | `200` | its size limit |
 | `video_dir` | `~/.cache/ytgo/videos` | watched videos, kept to replay them without loading again |
 | `video_cache_mb` | `4096` | their size limit, `0` to keep none; overrides `ytdl-format` of mpv unless `0` |
-| `max_height` | | maximum video quality, e.g. `720` |
+| `max_height` | `1080` | maximum video quality, `0` for no limit |
 | `terminal_video` | `false` | play videos inside the terminal |
 | `resume` | `true` | continue videos where they were stopped |
 | `search_history` | `true` | remember searches |

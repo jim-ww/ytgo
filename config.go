@@ -70,6 +70,7 @@ func loadConfig(path string) (config, error) {
 		VideoCacheMB:     4096,
 		ThumbCacheMB:     200,
 		Thumbnails:       thumbModes[0],
+		MaxHeight:        1080,
 		SearchHistory:    true,
 		Resume:           true,
 		VideosPerChannel: maxFeedVideos,
