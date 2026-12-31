@@ -44,6 +44,8 @@ type app struct {
 	searchKind kind
 	query      string // searched for last, "" if that was a link
 
+	cancelLookup context.CancelFunc // of the channel to open, if any
+
 	recalled int    // position in the past searches, 0 being draft
 	draft    string // what was typed before recalling a search
 
@@ -510,6 +512,13 @@ func (a *app) submitSearch() {
 	a.recalled = 0
 	if a.cfg.SearchHistory {
 		a.report(a.library.addSearch(query))
+	}
+	if a.cancelLookup != nil {
+		a.cancelLookup()
+	}
+	if path := parseChannel(query); path != "" {
+		a.lookUpChannel(path)
+		return
 	}
 	switch playlist, video := parseLink(query); {
 	case playlist != "":

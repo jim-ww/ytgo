@@ -69,7 +69,7 @@ type channel struct {
 type page struct {
 	videos []video
 	next   string
-	title  string // of a playlist
+	title  string // of a playlist or channel
 
 	unknown int  // entries that could not be read
 	ytdlp   bool // listed by yt-dlp
@@ -180,6 +180,35 @@ func (y *youtube) video(ctx context.Context, id string) (page, error) {
 		return page{}, fmt.Errorf("youtube: %s", r.Status.Reason)
 	}
 	return page{}, infoErr
+}
+
+// channel returns the channel with the given path, as parseChannel returns it.
+func (y *youtube) channel(ctx context.Context, path string) (channel, error) {
+	ch := channel{Name: path}
+	if id, ok := strings.CutPrefix(path, "channel/"); ok {
+		ch.ID = id
+	} else {
+		var r struct {
+			Endpoint struct {
+				Browse struct {
+					ID string `json:"browseId"`
+				} `json:"browseEndpoint"`
+			} `json:"endpoint"`
+		}
+		if err := y.post(ctx, "navigation/resolve_url", map[string]any{"url": youtubeURL + "/" + path}, &r); err != nil {
+			return ch, err
+		}
+		ch.ID = r.Endpoint.Browse.ID
+	}
+	if !channelID.MatchString(ch.ID) {
+		return ch, errNotFound
+	}
+	// Its page is remembered, so opening it does not load it again. If this
+	// fails, that may still find the videos in another way.
+	if p, err := y.channelPage(ctx, ch, ""); err == nil && p.title != "" {
+		ch.Name = p.title
+	}
+	return ch, ctx.Err()
 }
 
 // channelVideos returns the uploads of a channel, newest first. If its page does
@@ -450,6 +479,9 @@ type response struct {
 		Playlist struct {
 			Title string `json:"title"`
 		} `json:"playlistMetadataRenderer"`
+		Channel struct {
+			Title string `json:"title"`
+		} `json:"channelMetadataRenderer"`
 	} `json:"metadata"`
 	// Later pages arrive as commands in search and as actions in browse.
 	Commands []appendItems `json:"onResponseReceivedCommands"`
@@ -470,7 +502,7 @@ type appendItems struct {
 
 func (r *response) page() page {
 	mix := r.Contents.Watch.Playlist.Playlist
-	p := page{title: cmp.Or(r.Metadata.Playlist.Title, mix.Title)}
+	p := page{title: cmp.Or(r.Metadata.Playlist.Title, r.Metadata.Channel.Title, mix.Title)}
 	p.add(mix.Contents)
 	p.add(r.Contents.Search.PrimaryContents.SectionListRenderer.Contents)
 	for _, tab := range r.Contents.Browse.Tabs {

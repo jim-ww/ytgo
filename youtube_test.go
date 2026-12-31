@@ -370,6 +370,16 @@ func TestLive(t *testing.T) {
 		p, err = yt.channelVideos(t.Context(), ch, p.next)
 		complete(t, p.videos, err)
 	})
+	t.Run("handle", func(t *testing.T) {
+		for _, path := range []string{"@Fireship", "c/Fireship", "channel/" + ch.ID} {
+			if got, err := yt.channel(t.Context(), path); err != nil || got.ID != ch.ID || got.Name != ch.Name {
+				t.Errorf("%s: got %+v, %v", path, got, err)
+			}
+		}
+		if got, err := yt.channel(t.Context(), "@nosuchhandle_zzz123"); !errors.Is(err, errNotFound) {
+			t.Errorf("missing: got %+v, %v", got, err)
+		}
+	})
 	t.Run("video", func(t *testing.T) {
 		t.Setenv("PATH", "")
 		for _, id := range []string{"LnG6icGIm0o", "446E-r0rXHI", "dQw4w9WgXcQ", "jNQXAC9IVRw"} {

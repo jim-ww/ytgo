@@ -143,9 +143,12 @@ func (a *app) drawInput(lay layout) {
 	placeholder := "Filter " + a.tab.name
 	switch a.tab {
 	case a.search:
-		placeholder = "Search YouTube, or paste the link of a video or playlist"
+		placeholder = "Search YouTube, or enter a link or @channel"
 		if a.searchKind != kindVideo {
 			placeholder = "Search YouTube for " + a.searchKind.String()
+			if a.searchKind == kindChannel {
+				placeholder += ", or enter a @name"
+			}
 		}
 	case a.channel, a.online:
 		placeholder = "Filter loaded videos"

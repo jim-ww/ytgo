@@ -199,9 +199,17 @@ func fakeYouTube(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var req struct{ Query, Params, Continuation, BrowseID, VideoID string }
+	var req struct{ Query, Params, Continuation, BrowseID, VideoID, URL string }
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Query == "broken" || req.BrowseID == "UCbroken" {
 		w.WriteHeader(http.StatusTeapot)
+		return
+	}
+	if req.URL != "" {
+		if strings.HasSuffix(req.URL, "@missing") {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		fmt.Fprintf(w, `{"endpoint":{"browseEndpoint":{"browseId":"UC%022d"}}}`, 1)
 		return
 	}
 	if req.VideoID != "" {
@@ -243,8 +251,12 @@ func fakeYouTube(w http.ResponseWriter, r *http.Request) {
 	if id, ok := strings.CutPrefix(req.BrowseID, "VL"); ok {
 		title = "Title of " + id
 	}
+	channelTitle := ""
+	if strings.HasPrefix(req.BrowseID, "UC") {
+		channelTitle = "Name of the channel"
+	}
 	fmt.Fprintf(w, `{"contents":{"twoColumnSearchResultsRenderer":{"primaryContents":{"sectionListRenderer":{"contents":[%s]}}}},
-		"metadata":{"playlistMetadataRenderer":{"title":%q}}}`, strings.Join(items, ","), title)
+		"metadata":{"playlistMetadataRenderer":{"title":%q},"channelMetadataRenderer":{"title":%q}}}`, strings.Join(items, ","), title, channelTitle)
 }
 
 // ui drives an app without its event loop.
@@ -502,6 +514,39 @@ func TestUILeaveOut(t *testing.T) {
 	u.press("C", "enter")
 	u.waitFor(func() bool { return strings.HasPrefix(u.status, "Copied") })
 	u.expect("Copied 24 videos")
+}
+
+func TestUIChannelLink(t *testing.T) {
+	u := newUI(t, 160, 20)
+	open := func() bool { return u.tab == u.channel && !u.channel.loading }
+	u.press("/")
+	u.expect("or enter a link or @channel")
+	for _, s := range []string{"@found", "https://www.youtube.com/@found/videos", "youtube.com/channel/UC" + strings.Repeat("0", 21) + "1"} {
+		u.press("/", "ctrl+u", s, "enter")
+		u.waitFor(open)
+		u.expect("6 Name of the channel", "Video number 1", "1/20")
+		if u.opened.ID != "UC0000000000000000000001" {
+			t.Errorf("%s opened %+v", s, u.opened)
+		}
+		u.press("s")
+		u.expect("ubscribed")
+		u.press("esc")
+	}
+
+	u.press("/", "ctrl+u", "@missing", "enter")
+	u.waitFor(func() bool { return len(u.search.all) > 0 && !u.search.loading })
+	u.expect("There is no channel @missing, these are similar", "1 Search: channels", "Found channel 0")
+
+	// Searching for something else in the meantime.
+	u.press("/", "ctrl+u")
+	u.search.input.set("@found")
+	u.submitSearch()
+	u.press("/", "ctrl+u", "golang", "enter")
+	time.Sleep(50 * time.Millisecond)
+	u.settle()
+	if u.tab != u.search {
+		t.Error("a lookup that was superseded opened its channel")
+	}
 }
 
 func TestUIVideoLink(t *testing.T) {

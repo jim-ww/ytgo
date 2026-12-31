@@ -1,5 +1,11 @@
 package main
 
+import (
+	"context"
+	"errors"
+	"strings"
+)
+
 // kind is what an entry of a list is.
 type kind int
 
@@ -69,6 +75,35 @@ func (a *app) setSearchKind(k kind) {
 	if k != kindVideo {
 		a.search.name += ": " + k.String()
 	}
+}
+
+// lookUpChannel opens the channel with the given path, see parseChannel. If there
+// is none, it searches for channels with that name.
+func (a *app) lookUpChannel(path string) {
+	name := path[strings.LastIndex(path, "/")+1:]
+	a.status = "Looking for " + name + "…"
+	ctx, cancel := context.WithCancel(a.ctx)
+	a.cancelLookup = cancel
+	go func() {
+		ch, err := a.youtube.channel(ctx, path)
+		a.post(func() {
+			if ctx.Err() != nil {
+				return // superseded
+			}
+			cancel()
+			a.status = ""
+			switch {
+			case errors.Is(err, errNotFound):
+				a.status = "There is no channel " + name + ", these are similar"
+				a.setSearchKind(kindChannel)
+				a.query = strings.TrimPrefix(name, "@")
+				a.runSearch()
+				a.openTab(a.search)
+			case a.report(err):
+				a.openChannel(ch)
+			}
+		})
+	}()
 }
 
 // openFound opens a playlist or channel that was searched for.

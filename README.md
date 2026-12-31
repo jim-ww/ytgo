@@ -41,7 +41,7 @@ Press `?` for all keys. The most important ones:
 
 | Key | Action |
 | --- | --- |
-| `/` | search or open the link of a video or playlist, or filter the list in other tabs |
+| `/` | search, open a link or `@channel`, or filter the list in other tabs |
 | `f`, `ctrl+t` | search for videos, playlists or channels |
 | `enter` | play now, then go on with the queue |
 | `P` | play the whole list, or the marked videos |
