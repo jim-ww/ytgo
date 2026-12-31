@@ -13,6 +13,7 @@ func (a *app) toggleSubscription(ch channel) {
 		if a.report(a.library.setSubscribed(ch, true)) {
 			a.status = "Subscribed to " + ch.Name
 			a.feedStale = true
+			a.showFeed(a.feed)
 		}
 		return
 	}
@@ -123,6 +124,7 @@ func (a *app) loadFeed() {
 	}
 	finish := func() {
 		l.abort()
+		a.showFeed(a.feed)
 		// Without a cache the next start only takes longer.
 		_ = saveFeedCache(a.cfg.DataPath, a.feed)
 		switch len(failed) {
@@ -130,6 +132,7 @@ func (a *app) loadFeed() {
 		case len(channels):
 			a.report(lastErr)
 			a.feedStale = true
+			l.empty = "Loading failed, press r to try again"
 		default:
 			a.status = fmt.Sprintf("Could not load %d of %d channels: %s", len(failed), len(channels), strings.Join(failed, ", "))
 		}

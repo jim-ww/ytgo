@@ -87,21 +87,31 @@ func saveFeedCache(dataPath string, videos []video) error {
 	return writeFile(feedCachePath(dataPath), data)
 }
 
-var errNotFound = errors.New("youtube: not found")
+var (
+	errNotFound    = errors.New("youtube: not found")
+	errUnavailable = errors.New("youtube")
+)
 
 // latest returns the most recent videos of a channel, newest first. Unlike
 // channelVideos it is cheap and knows exact dates, but not the duration.
 func (y *youtube) latest(ctx context.Context, channelID string) ([]video, error) {
 	// This playlist holds the uploads without shorts. It does not exist for
 	// channels that have nothing else.
-	videos, err := y.rss(ctx, "playlist_id=UULF"+strings.TrimPrefix(channelID, "UC"))
-	if errors.Is(err, errNotFound) {
-		return y.rss(ctx, "channel_id="+channelID)
+	videos, err := y.rss(ctx, "playlist_id=UULF"+strings.TrimPrefix(channelID, "UC"), true)
+	switch {
+	case errors.Is(err, errNotFound):
+		return y.rss(ctx, "channel_id="+channelID, true)
+	case errors.Is(err, errUnavailable):
+		// The feed of the channel often still works, if not at once.
+		videos, err = y.rss(ctx, "channel_id="+channelID, false)
+		if errors.Is(err, errUnavailable) {
+			videos, err = y.rss(ctx, "channel_id="+channelID, false)
+		}
 	}
 	return videos, err
 }
 
-func (y *youtube) rss(ctx context.Context, query string) ([]video, error) {
+func (y *youtube) rss(ctx context.Context, query string, shorts bool) ([]video, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, y.baseURL+"/feeds/videos.xml?"+query, nil)
 	if err != nil {
 		return nil, err
@@ -114,9 +124,12 @@ func (y *youtube) rss(ctx context.Context, query string) ([]video, error) {
 
 	var feed struct {
 		Entries []struct {
-			ID         string    `xml:"videoId"`
-			ChannelID  string    `xml:"channelId"`
-			Title      string    `xml:"title"`
+			ID        string `xml:"videoId"`
+			ChannelID string `xml:"channelId"`
+			Title     string `xml:"title"`
+			Link      struct {
+				URL string `xml:"href,attr"`
+			} `xml:"link"`
 			Author     string    `xml:"author>name"`
 			Published  time.Time `xml:"published"`
 			Statistics struct {
@@ -129,6 +142,9 @@ func (y *youtube) rss(ctx context.Context, query string) ([]video, error) {
 	}
 	var p page
 	for _, e := range feed.Entries {
+		if !shorts && strings.Contains(e.Link.URL, "/shorts/") {
+			continue
+		}
 		p.addVideo(video{
 			ID: e.ID, Title: e.Title, Channel: e.Author, ChannelID: e.ChannelID,
 			Views: formatViews(e.Statistics.Views), PublishedAt: e.Published,

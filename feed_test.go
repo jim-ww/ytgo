@@ -114,3 +114,22 @@ func TestFormatViews(t *testing.T) {
 		}
 	}
 }
+
+func TestFeedUnavailable(t *testing.T) {
+	requests := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if requests++; requests < 3 {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		fmt.Fprint(w, `<feed xmlns:yt="a">
+			<entry><yt:videoId>aaaaaaaaaaa</yt:videoId><link rel="alternate" href="https://www.youtube.com/shorts/aaaaaaaaaaa"/><published>2026-12-22T20:12:56+00:00</published></entry>
+			<entry><yt:videoId>bbbbbbbbbbb</yt:videoId><link rel="alternate" href="https://www.youtube.com/watch?v=bbbbbbbbbbb"/><published>2026-12-22T20:12:56+00:00</published></entry>
+			</feed>`)
+	}))
+	defer srv.Close()
+	videos, err := (&youtube{baseURL: srv.URL, client: srv.Client()}).latest(t.Context(), "UCvideos")
+	if err != nil || ids(videos) != "bbbbbbbbbbb" {
+		t.Errorf("got %v, %v, want only the video that is no short", videos, err)
+	}
+}

@@ -102,6 +102,10 @@ func testVideo(i int) video {
 // fakeYouTube answers searches with videos 1 to 20, then 21 to 25. The query
 // "broken" fails. Every channel has two videos in its feed.
 func fakeYouTube(w http.ResponseWriter, r *http.Request) {
+	if strings.HasSuffix(r.URL.RawQuery, "broken") {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		return
+	}
 	if channel, ok := strings.CutPrefix(r.URL.Query().Get("playlist_id"), "UULF"); ok {
 		io.WriteString(w, `<feed xmlns:yt="a" xmlns:media="b">`)
 		for i := range 2 {
@@ -366,6 +370,20 @@ func TestUIUndo(t *testing.T) {
 	if got := ids(*u.library.playlist("Mix")); got != mix {
 		t.Errorf("playlist = %s, want %s", got, mix)
 	}
+}
+
+func TestUIFeedFails(t *testing.T) {
+	u := newUI(t, 100, 20)
+	if err := u.library.setSubscribed(channel{ID: "UCbroken", Name: "Broken"}, true); err != nil {
+		t.Fatal(err)
+	}
+	u.press("esc", "2")
+	u.expect("Loading failed, press r to try again", "503")
+	if err := u.library.setSubscribed(channel{ID: "UCchannel9", Name: "Works"}, true); err != nil {
+		t.Fatal(err)
+	}
+	u.press("r")
+	u.expect("1/2", "Could not load 1 of 2 channels: Broken")
 }
 
 func TestUIFilterAndHelp(t *testing.T) {

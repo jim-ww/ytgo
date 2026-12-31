@@ -158,6 +158,8 @@ func (y *youtube) do(req *http.Request) (*http.Response, error) {
 		return resp, nil
 	case http.StatusNotFound:
 		err = errNotFound
+	case http.StatusInternalServerError, http.StatusBadGateway, http.StatusServiceUnavailable:
+		err = fmt.Errorf("%w: %s", errUnavailable, resp.Status)
 	default:
 		err = fmt.Errorf("youtube: %s", resp.Status)
 	}
