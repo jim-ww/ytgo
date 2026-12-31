@@ -41,6 +41,7 @@ type app struct {
 	feedTag      string  // empty for all
 	feedUntagged bool    // show the channels without tags instead
 	feedSort     string
+	hideWatched  bool // in the feed, those watched to the end
 	feedStale    bool // needs loading when its tab is opened
 
 	picker   *picker // shown instead of the tab, if any
@@ -66,12 +67,14 @@ func newApp(cfg config, lib *library) *app {
 		playlist:      &list{name: watchLaterName},
 		subscriptions: &list{name: "Subscriptions", empty: "No videos yet, press s on a video to subscribe to its channel"},
 		feedSort:      cfg.FeedSort,
+		hideWatched:   cfg.HideWatched,
 		feedStale:     true,
 		history:       &list{name: "History", empty: "Videos you play show up here"},
 	}
 	a.images = newImageCache(newThumbnails(cfg.ThumbDir).sixel, a.post)
 	a.tab = a.search
 	a.refreshLibrary()
+	a.showFeed(loadFeedCache(cfg.DataPath))
 	return a
 }
 

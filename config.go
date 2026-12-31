@@ -21,6 +21,7 @@ type config struct {
 
 	VideosPerChannel int    `json:"videos_per_channel"` // in the subscription feed, up to 15
 	FeedSort         string `json:"feed_sort"`          // one of feedOrders
+	HideWatched      bool   `json:"hide_watched"`       // in the subscription feed
 
 	MaxHeight int `json:"max_height"` // of videos in pixels, 0 for any
 

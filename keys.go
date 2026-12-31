@@ -56,6 +56,7 @@ func (a *app) bindings() []binding {
 
 		{keys: []string{"T"}, help: "choose which tag subscriptions show", hint: "tags", off: notFeed, run: a.pickFeedTag},
 		{keys: []string{"S"}, help: "sort subscriptions", hint: "sort", off: notFeed, run: a.cycleFeedSort},
+		{keys: []string{"H"}, help: "hide watched videos of subscriptions, or show them", hint: "hide watched", off: notFeed, run: a.toggleHideWatched},
 		{keys: []string{"r"}, help: "refresh subscriptions", hint: "refresh", off: notFeed, run: a.loadFeed},
 		{keys: []string{"o"}, help: "open another playlist, in the playlist tab", hint: "playlists", off: notPlaylist, run: a.pickPlaylist},
 		{keys: []string{"d", "delete"}, help: "remove from history or playlist", hint: "remove", off: notPlaylist && a.tab != a.history, run: withVideo(a.remove)},

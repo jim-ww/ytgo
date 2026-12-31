@@ -45,7 +45,7 @@ Press `?` for all keys. The most important ones:
 | `x` | stop playback |
 | `1`-`5`, `tab` | switch tab |
 | `s`, `t` | subscribe to the channel, tag it |
-| `T`, `S`, `r` | in the subscriptions: choose a tag, sort, refresh |
+| `T`, `S`, `H`, `r` | in the subscriptions: choose a tag, sort, hide watched, refresh |
 | `w`, `p` | add to watch later, to a playlist |
 | `o` | open a subscribed channel, or another playlist |
 | `c` | open the channel of the video |
@@ -75,6 +75,7 @@ ytgo reads `~/.config/ytgo/config.json`, or the file given with `-config`. All o
   "max_height": 1080,
   "videos_per_channel": 15,
   "feed_sort": "newest",
+  "hide_watched": false,
   "cookies_from_browser": "firefox"
 }
 ```
@@ -89,6 +90,7 @@ ytgo reads `~/.config/ytgo/config.json`, or the file given with `-config`. All o
 | `max_height` | | play videos in at most this quality, e.g. `720` |
 | `videos_per_channel` | `15` | how many videos of each channel the feed shows, up to 15 |
 | `feed_sort` | `newest` | initial order of the feed: `newest`, `views` or `channel` |
+| `hide_watched` | `false` | leave videos you watched to the end out of the feed, switch with `H` |
 | `cookies_from_browser` | | play videos with the cookies of this browser, as in `yt-dlp --cookies-from-browser` |
 | `cookies_file` | | the same with a cookie file in Netscape format, which yt-dlp also updates |
 

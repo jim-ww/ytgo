@@ -314,6 +314,29 @@ func TestUISubscriptions(t *testing.T) {
 	u.expect("Unsubscribed from", "1/2")
 }
 
+func TestUIFeedCache(t *testing.T) {
+	u := newUI(t, 160, 24)
+	u.press("/", "x", "enter", "s", "2")
+	u.expect("1/2")
+
+	again := newApp(u.cfg, u.library)
+	if got := len(again.subscriptions.visible); got != 2 {
+		t.Errorf("%d videos after a restart, want 2", got)
+	}
+
+	seen, _ := u.tab.current()
+	if err := u.library.addHistory(seen); err != nil {
+		t.Fatal(err)
+	}
+	u.press("H")
+	u.expect("(unwatched)", "Hiding watched videos", "1/1")
+	if err := u.library.setPosition(seen.ID, 30); err != nil {
+		t.Fatal(err)
+	}
+	u.press("H", "H")
+	u.expect("1/2") // not watched to the end
+}
+
 func TestUIFilterAndHelp(t *testing.T) {
 	u := newUI(t, 100, 20)
 	for i := range 12 {

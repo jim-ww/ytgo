@@ -42,6 +42,9 @@ func (a *app) showFeed(videos []video) {
 	case a.feedTag != "":
 		l.name += ": " + a.feedTag
 	}
+	if a.hideWatched {
+		l.name += " (unwatched)"
+	}
 	shown := make(map[string]bool) // by channel ID
 	for _, ch := range a.library.Subscriptions {
 		switch {
@@ -55,6 +58,9 @@ func (a *app) showFeed(videos []video) {
 	}
 	var visible []video
 	for _, v := range videos {
+		if watched := a.library.watched(v.ID); a.hideWatched && watched != nil && watched.Position == 0 {
+			continue
+		}
 		if shown[v.ChannelID] {
 			visible = append(visible, v)
 		}
@@ -70,6 +76,15 @@ func (a *app) cycleFeedSort() {
 	a.feedSort = feedOrders[(i+1)%len(feedOrders)]
 	a.showFeed(a.feed)
 	a.moveTo(0)
+}
+
+func (a *app) toggleHideWatched() {
+	a.hideWatched = !a.hideWatched
+	a.showFeed(a.feed)
+	a.status = "Showing watched videos"
+	if a.hideWatched {
+		a.status = "Hiding watched videos"
+	}
 }
 
 // loadFeed fetches the latest videos of all subscriptions. They replace the
@@ -104,6 +119,8 @@ func (a *app) loadFeed() {
 	}
 	finish := func() {
 		l.abort()
+		// Without a cache the next start only takes longer.
+		_ = saveFeedCache(a.cfg.DataPath, a.feed)
 		switch len(failed) {
 		case 0:
 		case len(channels):

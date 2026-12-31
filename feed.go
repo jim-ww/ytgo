@@ -3,10 +3,13 @@ package main
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"encoding/xml"
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -55,6 +58,33 @@ func (y *youtube) feed(ctx context.Context, channels []channel, limit int, resul
 		})
 	}
 	wg.Wait()
+}
+
+// The feed is kept next to the library, to have something to show until it is
+// loaded again.
+func feedCachePath(dataPath string) string { return filepath.Join(filepath.Dir(dataPath), "feed.json") }
+
+// loadFeedCache returns the feed as it was last saved, or nothing if there is
+// none to use.
+func loadFeedCache(dataPath string) []video {
+	var p page
+	var videos []video
+	data, err := os.ReadFile(feedCachePath(dataPath))
+	if err != nil || json.Unmarshal(data, &videos) != nil {
+		return nil
+	}
+	for _, v := range videos {
+		p.addVideo(v)
+	}
+	return p.videos
+}
+
+func saveFeedCache(dataPath string, videos []video) error {
+	data, err := json.Marshal(videos)
+	if err != nil {
+		return err
+	}
+	return writeFile(feedCachePath(dataPath), data)
 }
 
 var errNotFound = errors.New("youtube: not found")
