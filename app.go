@@ -288,6 +288,14 @@ func (a *app) handleListKey(key string) {
 		} else if v, ok := l.current(); ok {
 			a.toggleSubscription(channel{v.ChannelID, v.Channel})
 		}
+	case "R":
+		if a.tab == a.playlist {
+			a.renamePlaylist()
+		}
+	case "D":
+		if a.tab == a.playlist {
+			a.deletePlaylist()
+		}
 	case "r":
 		if a.tab == a.subscriptions {
 			a.loadFeed()
@@ -322,6 +330,8 @@ func (a *app) handleVideoKey(key string, v video) {
 			}
 		}
 		a.refreshLibrary()
+	case "p":
+		a.pickPlaylistFor(v)
 	case "d", "delete":
 		switch a.tab {
 		case a.history:
@@ -469,7 +479,7 @@ func (a *app) pickChannel() {
 	}
 	var choices []choice
 	for _, ch := range a.library.Subscriptions {
-		choices = append(choices, choice{ch.Name, func() { a.openChannel(ch) }})
+		choices = append(choices, choice{ch.Name, "", func() { a.openChannel(ch) }})
 	}
 	slices.SortStableFunc(choices, func(a, b choice) int {
 		return strings.Compare(strings.ToLower(a.name), strings.ToLower(b.name))
@@ -481,29 +491,100 @@ func (a *app) pickChannel() {
 func (a *app) showHelp() {
 	var choices []choice
 	for _, k := range helpKeys {
-		choices = append(choices, choice{fmt.Sprintf("%-15s %s", k[0], k[1]), func() {}})
+		choices = append(choices, choice{fmt.Sprintf("%-15s", k[0]), k[1], func() {}})
 	}
 	a.picker = newPicker("Find a key", choices)
 }
 
-// pickPlaylist offers the playlists to show in the playlist tab.
-func (a *app) pickPlaylist() {
+func (a *app) playlistNames() []string {
 	names := []string{watchLaterName}
 	for _, p := range a.library.Playlists {
 		names = append(names, p.Name)
 	}
-	var choices []choice
-	for _, name := range names {
-		choices = append(choices, choice{
-			name: fmt.Sprintf("%s (%d)", name, len(*a.library.playlist(name))),
-			pick: func() {
-				a.playlist.input.set("")
-				a.playlist.setFilter("")
-				a.showPlaylist(name)
-			},
-		})
+	return names
+}
+
+// pickPlaylist offers the playlists to show in the playlist tab.
+func (a *app) pickPlaylist() {
+	open := func(name string) {
+		a.playlist.input.set("")
+		a.playlist.setFilter("")
+		a.showPlaylist(name)
 	}
-	a.picker = newPicker("Open playlist", choices)
+	var choices []choice
+	for _, name := range a.playlistNames() {
+		count := fmt.Sprintf("(%d)", len(*a.library.playlist(name)))
+		choices = append(choices, choice{name, count, func() { open(name) }})
+	}
+	a.picker = newPicker("Open playlist, or type a name for a new one", choices)
+	a.picker.createLabel = "New playlist: "
+	a.picker.create = func(name string) {
+		if a.report(a.library.createPlaylist(name)) {
+			open(name)
+		}
+	}
+}
+
+// pickPlaylistFor offers the playlists to add v to, or to remove it from.
+func (a *app) pickPlaylistFor(v video) {
+	add := func(name string) {
+		if a.report(a.library.addToPlaylist(name, v)) {
+			a.status = "Added to " + name
+		}
+		a.refreshLibrary()
+	}
+	remove := func(name string) {
+		if a.report(a.library.removeFromPlaylist(name, v.ID)) {
+			a.status = "Removed from " + name
+		}
+		a.refreshLibrary()
+	}
+	var choices []choice
+	for _, name := range a.playlistNames() {
+		c := choice{name, "", func() { add(name) }}
+		if slices.ContainsFunc(*a.library.playlist(name), func(other video) bool { return other.ID == v.ID }) {
+			c = choice{name, "✓ added, select to remove", func() { remove(name) }}
+		}
+		choices = append(choices, c)
+	}
+	a.picker = newPicker("Add to playlist, or type a name for a new one", choices)
+	a.picker.createLabel = "New playlist: "
+	a.picker.create = add
+}
+
+func (a *app) renamePlaylist() {
+	name := a.playlist.name
+	if name == watchLaterName {
+		a.status = "This playlist cannot be renamed"
+		return
+	}
+	a.picker = newPicker("New name", nil)
+	a.picker.createLabel = "Rename to: "
+	a.picker.create = func(newName string) {
+		if a.report(a.library.renamePlaylist(name, newName)) {
+			a.showPlaylist(newName)
+		}
+	}
+	a.picker.input.set(name)
+	a.picker.filter()
+}
+
+func (a *app) deletePlaylist() {
+	name := a.playlist.name
+	if name == watchLaterName {
+		a.status = "This playlist cannot be deleted"
+		return
+	}
+	count := fmt.Sprintf("(%d videos)", len(*a.library.playlist(name)))
+	a.picker = newPicker("Delete "+name+"?", []choice{
+		{"Keep " + name, "", func() {}},
+		{"Delete " + name, count, func() {
+			if a.report(a.library.deletePlaylist(name)) {
+				a.status = "Deleted " + name
+			}
+			a.showPlaylist(watchLaterName)
+		}},
+	})
 }
 
 func (a *app) showPlaylist(name string) {

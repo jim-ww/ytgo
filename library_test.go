@@ -49,3 +49,43 @@ func TestLibrary(t *testing.T) {
 		t.Errorf("watch later = %q, want %q", ids(got.WatchLater), "d")
 	}
 }
+
+func TestPlaylists(t *testing.T) {
+	lib, err := openLibrary(filepath.Join(t.TempDir(), "data.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, err := range []error{
+		lib.addToPlaylist("mix", video{ID: "a"}),
+		lib.addToPlaylist("mix", video{ID: "b"}),
+		lib.addToPlaylist("mix", video{ID: "a"}),
+		lib.addToPlaylist(watchLaterName, video{ID: "c"}),
+		lib.createPlaylist("other"),
+		lib.createPlaylist("mix"), // keeps the existing one
+	} {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := ids(*lib.playlist("mix")); got != "ab" {
+		t.Errorf("mix = %q, want %q", got, "ab")
+	}
+	if !lib.isSaved("c") || len(lib.Playlists) != 2 {
+		t.Errorf("playlists = %+v, watch later = %+v", lib.Playlists, lib.WatchLater)
+	}
+
+	for _, taken := range []string{"other", watchLaterName} {
+		if err := lib.renamePlaylist("mix", taken); err == nil {
+			t.Errorf("renamed to the existing name %q", taken)
+		}
+	}
+	if err := lib.renamePlaylist("mix", "songs"); err != nil {
+		t.Fatal(err)
+	}
+	if err := lib.deletePlaylist("other"); err != nil {
+		t.Fatal(err)
+	}
+	if lib.playlist("mix") != nil || lib.playlist("other") != nil || ids(*lib.playlist("songs")) != "ab" {
+		t.Errorf("playlists = %+v, want only songs", lib.Playlists)
+	}
+}

@@ -7,6 +7,7 @@ import (
 )
 
 // picker lets the user choose from a list of names, narrowed down by typing.
+// With create set, it also offers to use the typed text as a new name.
 type picker struct {
 	title    string
 	all      []choice
@@ -14,11 +15,15 @@ type picker struct {
 	input    input
 	selected int
 	offset   int
+
+	create      func(name string)
+	createLabel string
 }
 
 type choice struct {
-	name string
-	pick func()
+	name   string
+	detail string
+	pick   func()
 }
 
 func newPicker(title string, choices []choice) *picker {
@@ -26,12 +31,18 @@ func newPicker(title string, choices []choice) *picker {
 }
 
 func (p *picker) filter() {
-	text := strings.ToLower(p.input.String())
+	name := strings.TrimSpace(p.input.String())
+	text := strings.ToLower(name)
+	exists := false
 	p.visible = nil
 	for _, c := range p.all {
-		if strings.Contains(strings.ToLower(c.name), text) {
+		if strings.Contains(strings.ToLower(c.name+" "+c.detail), text) {
 			p.visible = append(p.visible, c)
 		}
+		exists = exists || strings.EqualFold(c.name, name)
+	}
+	if p.create != nil && name != "" && !exists {
+		p.visible = append(p.visible, choice{p.createLabel + name, "", func() { p.create(name) }})
 	}
 	p.selected = 0
 }
@@ -84,6 +95,7 @@ func (a *app) drawPicker(lay layout) {
 			style = styleSelected
 			a.screen.PutStrStyled(0, listTop+i, "▌", styleAccent)
 		}
-		a.print(2, listTop+i, lay.width-2, c.name, style)
+		x := a.print(2, listTop+i, lay.width-2, c.name, style)
+		a.print(x+1, listTop+i, lay.width-x-1, c.detail, styleDim)
 	}
 }

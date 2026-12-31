@@ -37,9 +37,11 @@ var helpKeys = [][2]string{
 	{"a", "play audio only"},
 	{"x", "stop playback"},
 	{"w", "add to or remove from watch later"},
+	{"p", "add to playlist, or to a new one"},
 	{"c", "open channel"},
 	{"s", "subscribe to channel, or unsubscribe"},
 	{"o", "open a subscribed channel, or another playlist"},
+	{"R D", "rename, delete the open playlist"},
 	{"S r", "sort, refresh subscriptions"},
 	{"y", "copy link"},
 	{"d", "remove from history or playlist"},
@@ -153,7 +155,7 @@ func (a *app) drawTabs(lay layout) {
 }
 
 func (a *app) drawInput(lay layout) {
-	placeholder := "Filter " + strings.ToLower(a.tab.name)
+	placeholder := "Filter " + a.tab.name
 	switch a.tab {
 	case a.search:
 		placeholder = "Search YouTube"
@@ -313,7 +315,7 @@ func (a *app) drawStatus(lay layout) {
 }
 
 func (a *app) drawHints(lay layout) {
-	hints := [][2]string{{"enter", "play"}, {"/", "search"}, {"?", "help"}, {"q", "quit"}, {"a", "audio"}, {"w", "watch later"}, {"c", "channel"}, {"s", "subscribe"}, {"o", "open channel"}}
+	hints := [][2]string{{"enter", "play"}, {"/", "search"}, {"?", "help"}, {"q", "quit"}, {"a", "audio"}, {"w", "watch later"}, {"p", "add to playlist"}, {"c", "channel"}, {"s", "subscribe"}, {"o", "open channel"}}
 	switch {
 	case a.picker != nil:
 		hints = [][2]string{{"enter", "select"}, {"↑ ↓", "move"}, {"esc", "close"}}
@@ -327,7 +329,7 @@ func (a *app) drawHints(lay layout) {
 	case a.tab == a.subscriptions:
 		hints = slices.Insert(hints, 1, [2]string{"S", "sort"}, [2]string{"r", "refresh"})
 	case a.tab == a.playlist:
-		hints = slices.Insert(hints[:len(hints)-1], 1, [2]string{"o", "other playlists"}, [2]string{"d", "remove"})
+		hints = slices.Insert(hints[:len(hints)-1], 1, [2]string{"o", "playlists"}, [2]string{"d", "remove"}, [2]string{"R", "rename"}, [2]string{"D", "delete"})
 	}
 	if len(a.playing) > 0 && !a.typing && a.picker == nil {
 		hints = slices.Insert(hints, 1, [2]string{"x", "stop"})

@@ -95,6 +95,7 @@ func (l *library) setWatchLater(v video, saved bool) error {
 	return l.update(func() {
 		l.WatchLater = without(l.WatchLater, v.ID)
 		if saved {
+			v.WatchedAt = time.Time{}
 			l.WatchLater = append([]video{v}, l.WatchLater...)
 		}
 	})
@@ -112,6 +113,48 @@ func (l *library) playlist(name string) *[]video {
 		}
 	}
 	return nil
+}
+
+// addToPlaylist appends v to a playlist, creating it if necessary.
+func (l *library) addToPlaylist(name string, v video) error {
+	if name == watchLaterName {
+		return l.setWatchLater(v, true)
+	}
+	return l.update(func() {
+		if l.playlist(name) == nil {
+			l.Playlists = append(l.Playlists, playlist{Name: name})
+		}
+		videos := l.playlist(name)
+		v.WatchedAt = time.Time{}
+		*videos = appendNew(*videos, []video{v})
+	})
+}
+
+func (l *library) createPlaylist(name string) error {
+	return l.update(func() {
+		if l.playlist(name) == nil {
+			l.Playlists = append(l.Playlists, playlist{Name: name})
+		}
+	})
+}
+
+func (l *library) deletePlaylist(name string) error {
+	return l.update(func() {
+		l.Playlists = slices.DeleteFunc(l.Playlists, func(p playlist) bool { return p.Name == name })
+	})
+}
+
+func (l *library) renamePlaylist(name, newName string) error {
+	if newName != name && l.playlist(newName) != nil {
+		return fmt.Errorf("there already is a playlist named %s", newName)
+	}
+	return l.update(func() {
+		for i := range l.Playlists {
+			if l.Playlists[i].Name == name {
+				l.Playlists[i].Name = newName
+			}
+		}
+	})
 }
 
 func (l *library) removeFromPlaylist(name, id string) error {
