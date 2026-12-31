@@ -43,7 +43,6 @@ var helpKeys = [][2]string{
 	{"S r", "sort, refresh subscriptions"},
 	{"y", "copy link"},
 	{"d", "remove from history or playlist"},
-	{"", ""},
 	{"/", "search, or filter outside the search tab"},
 	{"↑ ↓", "go through past searches, in the search field"},
 	{"esc", "clear filter, close channel"},
@@ -100,12 +99,9 @@ func (a *app) draw() {
 
 	a.drawTabs(lay)
 	var thumb thumbnail
-	switch {
-	case a.help:
-		a.drawHelp(lay)
-	case a.picker != nil:
+	if a.picker != nil {
 		a.drawPicker(lay)
-	default:
+	} else {
 		a.drawInput(lay)
 		a.drawList(lay)
 		if v, ok := a.tab.current(); ok && lay.preview.height > 0 {
@@ -285,21 +281,10 @@ func (a *app) drawPreview(lay layout, v video) thumbnail {
 	return thumb
 }
 
-func (a *app) drawHelp(lay layout) {
-	for i, k := range helpKeys {
-		y := inputRow + 1 + i
-		if y >= lay.height-2 {
-			break
-		}
-		a.print(2, y, 15, k[0], styleSelected)
-		a.print(18, y, lay.width-18, k[1], styleText)
-	}
-}
-
 func (a *app) drawStatus(lay layout) {
 	y := lay.height - 2
 	right := lay.width - 1
-	if l := a.tab; len(l.visible) > 0 && !a.help && a.picker == nil {
+	if l := a.tab; len(l.visible) > 0 && a.picker == nil {
 		position := fmt.Sprintf("%d/%d", l.selected+1, len(l.visible))
 		if l == a.subscriptions {
 			position = feedSortNames[a.feedSort] + "  " + position
@@ -330,10 +315,8 @@ func (a *app) drawStatus(lay layout) {
 func (a *app) drawHints(lay layout) {
 	hints := [][2]string{{"enter", "play"}, {"/", "search"}, {"?", "help"}, {"q", "quit"}, {"a", "audio"}, {"w", "watch later"}, {"c", "channel"}, {"s", "subscribe"}, {"o", "open channel"}}
 	switch {
-	case a.help:
-		hints = [][2]string{{"any key", "close help"}}
 	case a.picker != nil:
-		hints = [][2]string{{"enter", "open"}, {"↑ ↓", "move"}, {"esc", "close"}}
+		hints = [][2]string{{"enter", "select"}, {"↑ ↓", "move"}, {"esc", "close"}}
 	case a.typing && a.tab == a.search:
 		hints = [][2]string{{"enter", "search"}, {"esc", "back to list"}, {"ctrl+c", "quit"}}
 		if a.cfg.SearchHistory && len(a.library.Searches) > 0 {
@@ -346,7 +329,7 @@ func (a *app) drawHints(lay layout) {
 	case a.tab == a.playlist:
 		hints = slices.Insert(hints[:len(hints)-1], 1, [2]string{"o", "other playlists"}, [2]string{"d", "remove"})
 	}
-	if len(a.playing) > 0 && !a.typing && !a.help && a.picker == nil {
+	if len(a.playing) > 0 && !a.typing && a.picker == nil {
 		hints = slices.Insert(hints, 1, [2]string{"x", "stop"})
 	}
 	x, y := 1, lay.height-1

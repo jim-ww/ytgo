@@ -43,7 +43,6 @@ type app struct {
 	picker   *picker // shown instead of the tab, if any
 	typing   bool    // keys go to the input of tab
 	pasting  bool
-	help     bool
 	quitting bool
 	status   string // cleared by the next key press
 
@@ -160,8 +159,6 @@ func (a *app) handleEvent(ev tcell.Event) {
 			a.quitting = true
 		case key == "ctrl+l":
 			a.redraw()
-		case a.help:
-			a.help = false
 		case a.picker != nil:
 			a.status = ""
 			a.handlePickerKey(key, ev)
@@ -246,7 +243,7 @@ func (a *app) handleListKey(key string) {
 	case "q":
 		a.quitting = true
 	case "?":
-		a.help = true
+		a.showHelp()
 	case "/", "i":
 		a.typing = true
 	case "esc", "backspace", "h", "left":
@@ -347,10 +344,6 @@ func (a *app) handleMouse(ev *tcell.EventMouse) {
 	a.mouseDown = pressed
 
 	switch {
-	case a.help:
-		if clicked {
-			a.help = false
-		}
 	case a.picker != nil: // keyboard only
 	case ev.Buttons()&tcell.WheelDown != 0:
 		a.moveTo(a.tab.selected + 1)
@@ -482,6 +475,15 @@ func (a *app) pickChannel() {
 		return strings.Compare(strings.ToLower(a.name), strings.ToLower(b.name))
 	})
 	a.picker = newPicker("Open channel", choices)
+}
+
+// showHelp lists the keys. Choosing one only closes the list.
+func (a *app) showHelp() {
+	var choices []choice
+	for _, k := range helpKeys {
+		choices = append(choices, choice{fmt.Sprintf("%-15s %s", k[0], k[1]), func() {}})
+	}
+	a.picker = newPicker("Find a key", choices)
 }
 
 // pickPlaylist offers the playlists to show in the playlist tab.
