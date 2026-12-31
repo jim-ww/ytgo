@@ -20,6 +20,11 @@ type config struct {
 
 	VideosPerChannel int    `json:"videos_per_channel"` // in the subscription feed, up to 15
 	FeedSort         string `json:"feed_sort"`          // one of feedOrders
+
+	// Cookies to play videos with, either from a file in Netscape format or
+	// from a browser, as in yt-dlp --cookies-from-browser.
+	CookiesFile        string `json:"cookies_file"`
+	CookiesFromBrowser string `json:"cookies_from_browser"`
 }
 
 func defaultConfigPath() string {
@@ -73,8 +78,13 @@ func loadConfig(path string) (config, error) {
 	if !slices.Contains(feedOrders, cfg.FeedSort) {
 		return cfg, fmt.Errorf("%s: feed_sort must be one of %s", path, strings.Join(feedOrders, ", "))
 	}
+	if cfg.CookiesFile != "" && cfg.CookiesFromBrowser != "" {
+		// yt-dlp would overwrite the file with the cookies of the browser.
+		return cfg, fmt.Errorf("%s: set either cookies_file or cookies_from_browser", path)
+	}
 	cfg.DataPath = expandHome(cfg.DataPath)
 	cfg.ThumbDir = expandHome(cfg.ThumbDir)
+	cfg.CookiesFile = expandHome(cfg.CookiesFile)
 	return cfg, nil
 }
 

@@ -34,6 +34,16 @@ func TestLoadConfig(t *testing.T) {
 		t.Errorf("SearchHistory = %v, %v, want it disabled", cfg.SearchHistory, err)
 	}
 
+	write(`{"cookies_file": "~/cookies.txt"}`)
+	if cfg, err := loadConfig(path); err != nil || cfg.CookiesFile != filepath.Join(home, "cookies.txt") {
+		t.Errorf("CookiesFile = %q, %v", cfg.CookiesFile, err)
+	}
+
+	write(`{"cookies_file": "a", "cookies_from_browser": "firefox"}`)
+	if _, err := loadConfig(path); err == nil {
+		t.Error("no error for two sources of cookies")
+	}
+
 	write(`{"typo": 1}`)
 	if _, err := loadConfig(path); err == nil {
 		t.Error("no error for an unknown key")

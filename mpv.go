@@ -18,10 +18,21 @@ type playback struct {
 	output bytes.Buffer
 }
 
+// mpvCookies returns the mpv options that make yt-dlp use the cookies of cfg.
+func mpvCookies(cfg config) []string {
+	switch {
+	case cfg.CookiesFile != "":
+		return []string{"--ytdl-raw-options-append=cookies=" + cfg.CookiesFile}
+	case cfg.CookiesFromBrowser != "":
+		return []string{"--ytdl-raw-options-append=cookies-from-browser=" + cfg.CookiesFromBrowser}
+	}
+	return nil
+}
+
 // startPlayback launches mpv without attaching it to the terminal.
-func startPlayback(v video, audioOnly bool) (*playback, error) {
+func startPlayback(cfg config, v video, audioOnly bool) (*playback, error) {
 	p := &playback{video: v, audioOnly: audioOnly}
-	args := []string{"--msg-level=all=error"}
+	args := append(mpvCookies(cfg), "--msg-level=all=error")
 	if audioOnly {
 		args = append(args, "--no-video")
 	} else {
@@ -53,8 +64,9 @@ func (p *playback) stop() {
 
 // playInTerminal renders the video as text in the current terminal and blocks
 // until playback ends.
-func playInTerminal(v video) error {
-	cmd := exec.Command("mpv", "--really-quiet", "--vo=tct", "--", v.url())
+func playInTerminal(cfg config, v video) error {
+	args := append(mpvCookies(cfg), "--really-quiet", "--vo=tct", "--", v.url())
+	cmd := exec.Command("mpv", args...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	return cmd.Run()
 }

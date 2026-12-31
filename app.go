@@ -861,7 +861,7 @@ func (a *app) play(v video, audioOnly bool) {
 	if audioOnly {
 		a.stopAudio()
 	}
-	p, err := startPlayback(v, audioOnly)
+	p, err := startPlayback(a.cfg, v, audioOnly)
 	if !a.report(err) {
 		return
 	}
@@ -881,7 +881,7 @@ func (a *app) playInTerminal(v video) {
 	if !a.report(a.screen.Suspend()) {
 		return
 	}
-	err := playInTerminal(v)
+	err := playInTerminal(a.cfg, v)
 	if resumeErr := a.screen.Resume(); resumeErr != nil {
 		a.report(resumeErr)
 		a.quitting = true
