@@ -67,7 +67,7 @@ ytgo reads `~/.config/ytgo/config.json`, or the file given with `-config`. All o
 ```json
 {
   "data_path": "~/.local/share/ytgo/data.json",
-  "thumb_dir": "/tmp/ytgo-thumbs",
+  "thumb_dir": "~/.cache/ytgo/thumbnails",
   "terminal_video": false,
   "search_history": true,
   "videos_per_channel": 15,
@@ -79,7 +79,7 @@ ytgo reads `~/.config/ytgo/config.json`, or the file given with `-config`. All o
 | Option | Default | Description |
 | --- | --- | --- |
 | `data_path` | `~/.local/share/ytgo/data.json` | subscriptions, playlists, history and searches |
-| `thumb_dir` | `ytgo-thumbs` in the temporary directory | downloaded thumbnails |
+| `thumb_dir` | `~/.cache/ytgo/thumbnails` | downloaded thumbnails, up to 200 MB |
 | `terminal_video` | `false` | play videos inside the terminal, like `-t` |
 | `search_history` | `true` | remember searches, to recall them with `↑` and complete them with `tab` |
 | `videos_per_channel` | `15` | how many videos of each channel the feed shows, up to 15 |

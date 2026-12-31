@@ -8,9 +8,11 @@ import (
 	"image"
 	_ "image/jpeg"
 	"io"
+	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/mattn/go-sixel"
@@ -18,7 +20,10 @@ import (
 	_ "golang.org/x/image/webp"
 )
 
-const maxThumbSize = 4 << 20
+const (
+	maxThumbSize  = 4 << 20
+	maxThumbCache = 200 << 20
+)
 
 // thumbnails downloads video thumbnails, keeping them in dir.
 type thumbnails struct {
@@ -28,6 +33,31 @@ type thumbnails struct {
 
 func newThumbnails(dir string) *thumbnails {
 	return &thumbnails{dir: dir, client: &http.Client{Timeout: 10 * time.Second}}
+}
+
+// prune deletes the oldest thumbnails until the rest takes at most limit bytes.
+// Files that are not named like a thumbnail are left alone.
+func (t *thumbnails) prune(limit int64) error {
+	entries, err := os.ReadDir(t.dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var files []fs.FileInfo
+	for _, e := range entries {
+		if info, err := e.Info(); err == nil && info.Mode().IsRegular() && videoID.MatchString(e.Name()) {
+			files = append(files, info)
+		}
+	}
+	slices.SortFunc(files, func(a, b fs.FileInfo) int { return b.ModTime().Compare(a.ModTime()) })
+	for _, info := range files {
+		if limit -= info.Size(); limit < 0 {
+			err = errors.Join(err, os.Remove(filepath.Join(t.dir, info.Name())))
+		}
+	}
+	return err
 }
 
 // sixel returns the thumbnail of v sized width by height pixels and

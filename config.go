@@ -43,12 +43,20 @@ func defaultDataPath() string {
 	return filepath.Join(dir, "ytgo", "data.json")
 }
 
+func defaultThumbDir() string {
+	dir, err := os.UserCacheDir()
+	if err != nil {
+		dir = os.TempDir()
+	}
+	return filepath.Join(dir, "ytgo", "thumbnails")
+}
+
 // loadConfig reads the config file at path on top of the defaults. An empty
 // path means the default location, where a missing file is not an error.
 func loadConfig(path string) (config, error) {
 	cfg := config{
 		DataPath:         defaultDataPath(),
-		ThumbDir:         filepath.Join(os.TempDir(), "ytgo-thumbs"),
+		ThumbDir:         defaultThumbDir(),
 		SearchHistory:    true,
 		VideosPerChannel: maxFeedVideos,
 		FeedSort:         feedOrders[0],

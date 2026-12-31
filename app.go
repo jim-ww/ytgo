@@ -83,6 +83,10 @@ func (a *app) run(ctx context.Context, query string) error {
 
 	// The terminal has to be queried before tcell starts reading from it.
 	a.preview.supported = sixel.IsSupported()
+	if a.preview.supported {
+		// Not being able to clean up is no reason to bother the user.
+		go newThumbnails(a.cfg.ThumbDir).prune(maxThumbCache)
+	}
 
 	screen, err := tcell.NewScreen()
 	if err != nil {
