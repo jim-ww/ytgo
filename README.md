@@ -8,8 +8,8 @@ A small YouTube client for the terminal. Search, subscribe and keep playlists wi
 
 - Subscriptions with a feed of the latest videos, tags to sort them, playlists, watch later and history
 - Thumbnails in terminals that support sixel
-- Audio only playback
-- Import from [FreeTube](https://freetubeapp.io)
+- Audio only playback, playing whole lists, and resuming where you stopped
+- Import from [FreeTube](https://freetubeapp.io), including watch positions
 
 ## Install
 
