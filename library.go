@@ -97,7 +97,7 @@ func (l *library) update(change func()) error {
 	if err != nil {
 		return err
 	}
-	if err := writeFile(l.path, data); err != nil {
+	if err := replaceFile(l.path, data, true); err != nil {
 		return fmt.Errorf("save library: %w", err)
 	}
 	l.loaded, err = os.Stat(l.path)
@@ -424,7 +424,11 @@ func without(videos []video, id string) []video {
 }
 
 // writeFile atomically replaces the file at path, creating parent directories.
-func writeFile(path string, data []byte) error {
+func writeFile(path string, data []byte) error { return replaceFile(path, data, false) }
+
+// replaceFile is writeFile that can also sync, for the file to be complete even
+// if the system crashes. That is slow and only for what cannot be lost.
+func replaceFile(path string, data []byte, sync bool) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
@@ -436,6 +440,9 @@ func writeFile(path string, data []byte) error {
 	defer os.Remove(tmp.Name())
 
 	_, err = tmp.Write(data)
+	if err == nil && sync {
+		err = tmp.Sync()
+	}
 	if err := errors.Join(err, tmp.Close()); err != nil {
 		return err
 	}
