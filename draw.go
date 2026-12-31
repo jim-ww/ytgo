@@ -1,13 +1,11 @@
 package main
 
 import (
-	"context"
 	"fmt"
 	"io"
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/clipperhouse/displaywidth"
 	"github.com/gdamore/tcell/v3"
@@ -111,6 +109,7 @@ func (a *app) draw() {
 	a.drawHints(lay)
 
 	a.setThumbnail(thumb)
+	a.loadImages(lay.rows)
 	a.screen.Show()
 	a.drawThumbnail()
 }
@@ -228,17 +227,15 @@ func (a *app) drawPreview(lay layout, v video) thumbnail {
 		if h > 0 {
 			w := h * 16 / 9
 			thumb = thumbnail{
-				video: v, width: w, height: h,
-				x: area.x, y: area.y,
-				cols: (w + cellW - 1) / cellW,
-				rows: (h + cellH - 1) / cellH,
+				image: imageKey{id: v.ID, width: w, height: h},
+				area:  rect{area.x, area.y, (w + cellW - 1) / cellW, (h + cellH - 1) / cellH},
 			}
 			if lay.stacked {
-				area.x += thumb.cols + 2
-				area.width -= thumb.cols + 2
+				area.x += thumb.area.width + 2
+				area.width -= thumb.area.width + 2
 			} else {
-				area.y += thumb.rows + 1
-				area.height -= thumb.rows + 1
+				area.y += thumb.area.height + 1
+				area.height -= thumb.area.height + 1
 			}
 		}
 	}
@@ -324,70 +321,60 @@ func (a *app) drawHints(lay layout) {
 	}
 }
 
-// thumbnail identifies a picture and its place on the screen, in cells and in
-// pixels. The zero value stands for none.
+// thumbnail is an image and its place on the screen, in cells. The zero value
+// stands for none.
 type thumbnail struct {
-	video         video
-	x, y          int
-	cols, rows    int
-	width, height int
+	image imageKey
+	area  rect
 }
 
 // preview tracks the sixel image on the screen, which tcell knows nothing of.
 type preview struct {
 	supported bool
 	thumbnail thumbnail
-	cancel    context.CancelFunc
-	sixel     []byte // nil until loaded
 	drawn     bool
 }
 
-// setThumbnail replaces the current image, loading t in the background.
+// setThumbnail replaces the current image. The place of t stays empty until
+// its image is loaded.
 func (a *app) setThumbnail(t thumbnail) {
 	p := &a.preview
 	if t == p.thumbnail {
 		return
 	}
-	if p.cancel != nil {
-		p.cancel()
-		p.cancel = nil
-	}
-	if p.drawn {
+	old := p.thumbnail
+	covered := a.images.get(t.image) != nil && t.area == old.area &&
+		t.image.width == old.image.width && t.image.height == old.image.height
+	if p.drawn && !covered {
 		// Unlocking marks the cells as changed, so tcell paints over the image.
-		old := p.thumbnail
-		a.screen.LockRegion(old.x, old.y, old.cols, old.rows, false)
+		a.screen.LockRegion(old.area.x, old.area.y, old.area.width, old.area.height, false)
 	}
-	p.thumbnail, p.sixel, p.drawn = t, nil, false
-	if t == (thumbnail{}) {
+	p.thumbnail, p.drawn = t, false
+	a.images.retry(t.image)
+}
+
+// loadImages loads the current image and the ones likely to be next.
+func (a *app) loadImages(rows int) {
+	size := a.preview.thumbnail.image
+	if size.height == 0 {
 		return
 	}
-
-	ctx, cancel := context.WithCancel(a.ctx)
-	p.cancel = cancel
-	go func() {
-		// Skip videos that are merely scrolled past.
-		select {
-		case <-time.After(50 * time.Millisecond):
-		case <-ctx.Done():
-			return
+	l := a.tab
+	var videos []video
+	for _, step := range []int{0, 1, -1, 2, -2, 3, 4, -3, rows, -rows} {
+		if i := l.selected + step; i >= 0 && i < len(l.visible) {
+			videos = append(videos, l.visible[i])
 		}
-		data, err := a.thumbs.sixel(ctx, t.video, t.width, t.height)
-		if err != nil {
-			return // the details are still there
-		}
-		a.post(func() {
-			if ctx.Err() == nil {
-				p.sixel = data
-			}
-		})
-	}()
+	}
+	a.images.want(a.ctx, videos, size.width, size.height)
 }
 
 // drawThumbnail writes the image straight to the terminal. It has to follow
 // screen.Show, which would paint over it.
 func (a *app) drawThumbnail() {
 	p := &a.preview
-	if p.sixel == nil || p.drawn {
+	data := a.images.get(p.thumbnail.image)
+	if data == nil || p.drawn {
 		return
 	}
 	tty, ok := a.screen.Tty()
@@ -395,7 +382,7 @@ func (a *app) drawThumbnail() {
 		return
 	}
 	// Save the cursor, move, draw, restore.
-	if _, err := io.WriteString(tty, fmt.Sprintf("\x1b7\x1b[%d;%dH%s\x1b8", p.thumbnail.y+1, p.thumbnail.x+1, p.sixel)); err == nil {
+	if _, err := io.WriteString(tty, fmt.Sprintf("\x1b7\x1b[%d;%dH%s\x1b8", p.thumbnail.area.y+1, p.thumbnail.area.x+1, data)); err == nil {
 		p.drawn = true
 	}
 }

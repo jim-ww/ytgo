@@ -30,7 +30,7 @@ func newThumbnails(dir string) *thumbnails {
 	return &thumbnails{dir: dir, client: &http.Client{Timeout: 10 * time.Second}}
 }
 
-// sixel returns the thumbnail of v scaled to fit width by height pixels and
+// sixel returns the thumbnail of v sized width by height pixels and
 // encoded for the terminal.
 func (t *thumbnails) sixel(ctx context.Context, v video, width, height int) ([]byte, error) {
 	data, err := t.load(ctx, v)
@@ -45,8 +45,11 @@ func (t *thumbnails) sixel(ctx context.Context, v video, width, height int) ([]b
 		return nil, ctx.Err()
 	}
 
-	dst := image.NewRGBA(fit(src.Bounds().Size(), width, height))
-	draw.CatmullRom.Scale(dst, dst.Bounds(), src, src.Bounds(), draw.Src, nil)
+	dst := image.NewRGBA(image.Rect(0, 0, width, height))
+	draw.CatmullRom.Scale(dst, dst.Bounds(), src, crop(src.Bounds(), width, height), draw.Src, nil)
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
 
 	var buf bytes.Buffer
 	enc := sixel.NewEncoder(&buf)
@@ -57,13 +60,17 @@ func (t *thumbnails) sixel(ctx context.Context, v video, width, height int) ([]b
 	return buf.Bytes(), nil
 }
 
-// fit returns the largest rectangle with the proportions of size that fits
-// into width by height.
-func fit(size image.Point, width, height int) image.Rectangle {
-	if size.X*height > size.Y*width {
-		return image.Rect(0, 0, width, max(1, size.Y*width/size.X))
+// crop returns the largest centered part of r with the proportions of width by
+// height. It cuts the black bars off 4:3 thumbnails.
+func crop(r image.Rectangle, width, height int) image.Rectangle {
+	w, h := r.Dx(), r.Dy()
+	if w*height > h*width {
+		w = max(1, h*width/height)
+	} else {
+		h = max(1, w*height/width)
 	}
-	return image.Rect(0, 0, max(1, size.X*height/size.Y), height)
+	corner := r.Min.Add(image.Pt((r.Dx()-w)/2, (r.Dy()-h)/2))
+	return image.Rectangle{Min: corner, Max: corner.Add(image.Pt(w, h))}
 }
 
 func (t *thumbnails) load(ctx context.Context, v video) ([]byte, error) {

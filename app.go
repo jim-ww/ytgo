@@ -19,7 +19,7 @@ type app struct {
 	cfg     config
 	library *library
 	youtube *youtube
-	thumbs  *thumbnails
+	images  *imageCache
 
 	screen  tcell.Screen
 	ctx     context.Context // done when the app exits
@@ -50,12 +50,12 @@ func newApp(cfg config, lib *library) *app {
 		cfg:        cfg,
 		library:    lib,
 		youtube:    newYouTube(),
-		thumbs:     newThumbnails(cfg.ThumbDir),
 		updates:    make(chan func()),
 		search:     &list{name: "Search", empty: "Press / to search YouTube"},
 		watchLater: &list{name: "Watch later", empty: "Nothing saved yet, press w on a video to add it"},
 		history:    &list{name: "History", empty: "Videos you play show up here"},
 	}
+	a.images = newImageCache(newThumbnails(cfg.ThumbDir).sixel, a.post)
 	a.tab = a.search
 	a.refreshLibrary()
 	return a
@@ -100,6 +100,12 @@ func (a *app) run(ctx context.Context, query string) error {
 				return nil
 			}
 			a.handleEvent(ev)
+			// Catch up with fast typing before drawing again.
+			for len(screen.EventQ()) > 0 && !a.quitting {
+				if ev, ok := <-screen.EventQ(); ok {
+					a.handleEvent(ev)
+				}
+			}
 		case update := <-a.updates:
 			update()
 		case <-ctx.Done():
