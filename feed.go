@@ -223,7 +223,7 @@ func (l *feedLoader) fromFeed(ctx context.Context, ch channel, noLong bool) ([]v
 // fromPage loads the page of a channel. It only tells roughly when a video was
 // published.
 func (l *feedLoader) fromPage(ctx context.Context, ch channel) ([]video, error) {
-	p, err := l.youtube.channelVideos(ctx, ch, "")
+	p, err := l.youtube.channelPage(ctx, ch, "")
 	now := time.Now().UTC()
 	for i := range p.videos {
 		p.videos[i].PublishedAt = parseAgo(p.videos[i].Published, now)

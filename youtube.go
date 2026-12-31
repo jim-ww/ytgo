@@ -18,6 +18,7 @@ import (
 const (
 	youtubeURL    = "https://www.youtube.com"
 	clientVersion = "2.20261222.00.00"
+	userAgent     = "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0"
 
 	// minUnknown is how many entries of a page have to be unknown to suspect
 	// that videos are among them. Pages without results hold a message or two.
@@ -90,6 +91,17 @@ type recentPage struct {
 // errUnexpected is for answers that hint at a change of the API.
 var errUnexpected = errors.New("youtube: unexpected response, ytgo may need an update")
 
+var (
+	errOffline = errors.New("no connection to YouTube")
+	errBlocked = errors.New("YouTube refused the request")
+)
+
+// ytdlpMayHelp returns whether yt-dlp could succeed where ytgo failed with err.
+// With a rate limit, asking even more would only make it worse.
+func ytdlpMayHelp(err error) bool {
+	return errors.Is(err, errUnexpected) || errors.Is(err, errBlocked) || errors.Is(err, errUnavailable)
+}
+
 func newYouTube() *youtube {
 	return &youtube{baseURL: youtubeURL, client: &http.Client{Timeout: 15 * time.Second}}
 }
@@ -100,26 +112,45 @@ func (y *youtube) search(ctx context.Context, query, token string) (page, error)
 		return y.call(ctx, "search", map[string]any{"continuation": token})
 	}
 	p, err := y.call(ctx, "search", map[string]any{"query": query, "params": paramsVideosOnly})
-	if errors.Is(err, errUnexpected) {
+	if ytdlpMayHelp(err) {
 		return y.askYTDLP(ctx, fmt.Sprintf("ytsearch%d:%s", ytdlpVideos, query), err)
 	}
 	return p, err
 }
 
-// channelVideos returns the uploads of a channel, newest first.
+// channelVideos returns the uploads of a channel, newest first. If its page does
+// not load, it gets them in another way.
 func (y *youtube) channelVideos(ctx context.Context, ch channel, token string) (page, error) {
+	p, err := y.channelPage(ctx, ch, token)
+	if err == nil || token != "" || errors.Is(err, errOffline) || ctx.Err() != nil {
+		return p, err
+	}
+	if ytdlpMayHelp(err) {
+		p, err = y.askYTDLP(ctx, youtubeURL+"/channel/"+ch.ID+"/videos", err)
+	}
+	if err != nil {
+		if videos, feedErr := y.rss(ctx, "channel_id="+ch.ID, true); feedErr == nil {
+			p, err = page{videos: videos}, nil
+		}
+	}
+	return p.of(ch), err
+}
+
+func (y *youtube) channelPage(ctx context.Context, ch channel, token string) (page, error) {
 	req := map[string]any{"browseId": ch.ID, "params": paramsVideosTab}
 	if token != "" {
 		req = map[string]any{"continuation": token}
 	}
 	p, err := y.call(ctx, "browse", req)
-	if errors.Is(err, errUnexpected) && token == "" {
-		p, err = y.askYTDLP(ctx, youtubeURL+"/channel/"+ch.ID+"/videos", err)
-	}
+	return p.of(ch), err
+}
+
+// of sets the channel of all videos, which are not told when listing them.
+func (p page) of(ch channel) page {
 	for i := range p.videos {
 		p.videos[i].Channel, p.videos[i].ChannelID = ch.Name, ch.ID
 	}
-	return p, err
+	return p
 }
 
 // call makes a request, unless the answer is still known.
@@ -148,6 +179,10 @@ func (y *youtube) call(ctx context.Context, endpoint string, body map[string]any
 		return page{}, err
 	}
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Origin", youtubeURL)
+	req.Header.Set("Referer", youtubeURL+"/")
+	req.Header.Set("X-YouTube-Client-Name", "1") // WEB
+	req.Header.Set("X-YouTube-Client-Version", clientVersion)
 
 	resp, err := y.do(req)
 	if err != nil {
@@ -193,14 +228,21 @@ func (r *response) check(p page) error {
 	return nil
 }
 
+// setBrowserHeaders makes req look like one of the website.
+func setBrowserHeaders(req *http.Request) {
+	req.Header.Set("User-Agent", userAgent)
+	req.Header.Set("Accept-Language", "en-US,en;q=0.5")
+}
+
 // do sends req and turns unsuccessful responses into errors.
 func (y *youtube) do(req *http.Request) (*http.Response, error) {
+	setBrowserHeaders(req)
 	resp, err := y.client.Do(req)
 	if err != nil {
 		if urlErr, ok := errors.AsType[*url.Error](err); ok {
 			err = urlErr.Err // the URL is only noise to the user
 		}
-		return nil, fmt.Errorf("youtube: %w", err)
+		return nil, fmt.Errorf("%w: %w", errOffline, err)
 	}
 	switch resp.StatusCode {
 	case http.StatusOK:
@@ -209,6 +251,8 @@ func (y *youtube) do(req *http.Request) (*http.Response, error) {
 		err = errNotFound
 	case http.StatusBadRequest:
 		err = fmt.Errorf("%w (%s)", errUnexpected, resp.Status)
+	case http.StatusUnauthorized, http.StatusForbidden:
+		err = fmt.Errorf("%w (%s)", errBlocked, resp.Status)
 	case http.StatusTooManyRequests:
 		err = errRateLimited
 	case http.StatusInternalServerError, http.StatusBadGateway, http.StatusServiceUnavailable:

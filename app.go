@@ -540,7 +540,10 @@ func (a *app) loadMore(l *list) {
 				a.report(err)
 				l.failed = true
 				if len(l.all) == 0 {
-					l.empty = "Loading failed, press r to try again"
+					l.empty = "This channel cannot be loaded right now, press r to try again"
+					if l == a.search {
+						l.empty = "Search does not work right now, press r to try again. Subscriptions, playlists and history still do."
+					}
 				}
 				return
 			}

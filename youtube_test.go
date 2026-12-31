@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -236,4 +237,33 @@ func TestLive(t *testing.T) {
 		p, err := yt.askYTDLP(t.Context(), "ytsearch10:golang", errUnexpected)
 		complete(t, p.videos, err)
 	})
+}
+
+func TestDegradation(t *testing.T) {
+	t.Setenv("PATH", "") // no yt-dlp
+	const feed = `<feed xmlns:yt="a"><entry><yt:videoId>aaaaaaaaaaa</yt:videoId></entry></feed>`
+	ch := channel{ID: "UC1", Name: "One"}
+	for _, status := range []int{http.StatusForbidden, http.StatusTooManyRequests, http.StatusServiceUnavailable} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if agent := r.UserAgent(); agent != userAgent {
+				t.Errorf("user agent is %q", agent)
+			}
+			if r.Method == http.MethodPost {
+				w.WriteHeader(status)
+				return
+			}
+			io.WriteString(w, feed)
+		}))
+		yt := &youtube{baseURL: srv.URL, client: srv.Client()}
+		if p, err := yt.channelVideos(t.Context(), ch, ""); err != nil || ids(p.videos) != "aaaaaaaaaaa" || p.videos[0].Channel != "One" {
+			t.Errorf("channel with status %d: got %+v, %v, want the feed", status, p.videos, err)
+		}
+		if _, err := yt.search(t.Context(), "golang", ""); err == nil {
+			t.Errorf("no error for a search with status %d", status)
+		}
+		srv.Close()
+		if _, err := yt.search(t.Context(), "golang", ""); !errors.Is(err, errOffline) {
+			t.Errorf("without a server: got %v, want %v", err, errOffline)
+		}
+	}
 }

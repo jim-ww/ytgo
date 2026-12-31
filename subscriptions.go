@@ -143,7 +143,7 @@ func (a *app) loadFeed(asked bool) int {
 		case 0:
 		case len(channels):
 			a.report(lastErr)
-			l.empty = "Loading failed, press r to try again"
+			l.empty = "No subscription can be loaded right now, press r to try again"
 		default:
 			a.status = fmt.Sprintf("Could not load %d of %d channels: %s", len(failed), len(channels), strings.Join(failed, ", "))
 			if errors.Is(lastErr, errRateLimited) {

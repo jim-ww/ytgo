@@ -136,8 +136,16 @@ func (p *playback) wait() error {
 		return nil
 	}
 	message := strings.TrimSpace(p.output.String())
-	if strings.Contains(message, "youtube-dl failed: not found") {
-		return errors.New("yt-dlp is required, but was not found")
+	for _, known := range []struct{ sign, meaning string }{
+		{"youtube-dl failed: not found", "yt-dlp is required, but was not found"},
+		{"Sign in to confirm", "YouTube only plays this when signed in, set cookies_from_browser in the config"},
+		{"HTTP Error 429", "too many requests to YouTube, try again later"},
+		{"Failed to resolve", "no connection to YouTube"},
+		{"Temporary failure in name resolution", "no connection to YouTube"},
+	} {
+		if strings.Contains(message, known.sign) {
+			return errors.New(known.meaning)
+		}
 	}
 	if line, _, _ := strings.Cut(message, "\n"); line != "" {
 		return errors.New(line)

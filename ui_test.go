@@ -280,7 +280,7 @@ func TestUISearch(t *testing.T) {
 	u.expect("1/25")
 
 	u.press("/", "ctrl+u", "broken", "enter")
-	u.expect("418", "Loading failed", "r try again")
+	u.expect("418", "Search does not work right now", "r try again")
 	u.press("r")
 	u.expect("418")
 	u.press("/", "ctrl+u", "up", "up")
@@ -378,7 +378,7 @@ func TestUIFeedFails(t *testing.T) {
 		t.Fatal(err)
 	}
 	u.press("esc", "2")
-	u.expect("Loading failed, press r to try again", "418")
+	u.expect("No subscription can be loaded right now", "418")
 	if err := u.library.setSubscribed(channel{ID: "UCchannel9", Name: "Works"}, true); err != nil {
 		t.Fatal(err)
 	}
