@@ -64,10 +64,7 @@ func (a *app) handlePickerKey(key string, ev *tcell.EventKey) {
 	case "esc":
 		a.picker = nil
 	case "enter":
-		a.picker = nil
-		if len(p.visible) > 0 {
-			p.visible[p.selected].pick()
-		}
+		a.pick()
 	case "down", "ctrl+n", "tab":
 		p.move(1)
 	case "up", "ctrl+p", "shift+tab":
@@ -83,11 +80,30 @@ func (a *app) handlePickerKey(key string, ev *tcell.EventKey) {
 	}
 }
 
+// pick closes the picker with the selected choice.
+func (a *app) pick() {
+	p := a.picker
+	a.picker = nil
+	if len(p.visible) > 0 {
+		p.visible[p.selected].pick()
+	}
+}
+
+func (a *app) clickPicker(y int) {
+	p := a.picker
+	if i := p.offset + y - listTop; y >= listTop && y < listTop+pickerRows(a.layout()) && i < len(p.visible) {
+		p.selected = i
+		a.pick()
+	}
+}
+
+func pickerRows(lay layout) int { return max(1, lay.height-listTop-3) }
+
 func (a *app) drawPicker(lay layout) {
 	p := a.picker
 	a.drawField(lay, &p.input, p.title, true)
 
-	rows := max(1, lay.height-listTop-3)
+	rows := pickerRows(lay)
 	p.offset = max(min(p.offset, p.selected), p.selected-rows+1)
 	for i, c := range p.visible[p.offset:min(p.offset+rows, len(p.visible))] {
 		style := styleText

@@ -22,6 +22,7 @@ type list struct {
 	fetch    func(ctx context.Context, token string) (page, error)
 	next     string
 	loading  bool
+	failed   bool               // to load the next page
 	progress string             // of loading, if known
 	cancel   context.CancelFunc // aborts the running fetch, if loading
 }
@@ -29,7 +30,7 @@ type list struct {
 // reset empties the list and makes fetch the source of its videos.
 func (l *list) reset(fetch func(context.Context, string) (page, error)) {
 	l.abort()
-	l.fetch, l.next = fetch, ""
+	l.fetch, l.next, l.failed = fetch, "", false
 	l.selected, l.offset = 0, 0
 	l.setVideos(nil)
 }

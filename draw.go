@@ -119,6 +119,7 @@ func (a *app) drawTabs(lay layout) {
 		labels[i] = fmt.Sprintf(" %d %s ", i+1, displaywidth.TruncateString(l.name, 30, "…"))
 		total += displaywidth.String(labels[i]) + 1
 	}
+	a.tabEnds = a.tabEnds[:0]
 	x := 1
 	for i, l := range a.tabs() {
 		style := styleDim
@@ -128,6 +129,7 @@ func (a *app) drawTabs(lay layout) {
 			labels[i] = fmt.Sprintf(" %d ", i+1)
 		}
 		x = a.print(x, tabRow, lay.width-x, labels[i], style) + 1
+		a.tabEnds = append(a.tabEnds, x)
 	}
 }
 

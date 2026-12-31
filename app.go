@@ -53,6 +53,7 @@ type app struct {
 	playing []*playback
 	preview preview
 
+	tabEnds   []int // columns, as drawn last
 	mouseDown bool
 	lastClick time.Time
 }
@@ -310,18 +311,35 @@ func (a *app) handleMouse(ev *tcell.EventMouse) {
 	a.mouseDown = pressed
 
 	switch {
-	case a.picker != nil: // keyboard only
 	case ev.Buttons()&tcell.WheelDown != 0:
-		a.moveTo(a.tab.selected + 1)
+		a.scroll(1)
 	case ev.Buttons()&tcell.WheelUp != 0:
-		a.moveTo(a.tab.selected - 1)
+		a.scroll(-1)
+	case clicked && a.picker != nil:
+		_, y := ev.Position()
+		a.clickPicker(y)
 	case clicked:
 		x, y := ev.Position()
 		a.click(x, y, ev.When())
 	}
 }
 
+func (a *app) scroll(step int) {
+	if a.picker != nil {
+		a.picker.move(step)
+	} else {
+		a.moveTo(a.tab.selected + step)
+	}
+}
+
 func (a *app) click(x, y int, when time.Time) {
+	a.status = ""
+	if y == tabRow {
+		if i := slices.IndexFunc(a.tabEnds, func(end int) bool { return x < end }); i >= 0 {
+			a.openTab(a.tabs()[i])
+		}
+		return
+	}
 	lay := a.layout()
 	if y == inputRow {
 		a.typing = true
@@ -480,7 +498,7 @@ func (a *app) loadMore(l *list) {
 		return
 	}
 	ctx, cancel := context.WithCancel(a.ctx)
-	l.loading, l.cancel = true, cancel
+	l.loading, l.failed, l.cancel = true, false, cancel
 	fetch, token := l.fetch, l.next
 	go func() {
 		p, err := fetch(ctx, token)
@@ -492,8 +510,9 @@ func (a *app) loadMore(l *list) {
 			l.loading = false
 			if err != nil {
 				a.report(err)
+				l.failed = true
 				if len(l.all) == 0 {
-					l.empty = "Loading failed"
+					l.empty = "Loading failed, press r to try again"
 				}
 				return
 			}

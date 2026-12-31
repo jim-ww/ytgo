@@ -275,7 +275,9 @@ func TestUISearch(t *testing.T) {
 	u.expect("1/25")
 
 	u.press("/", "ctrl+u", "broken", "enter")
-	u.expect("418", "Loading failed")
+	u.expect("418", "Loading failed", "r try again")
+	u.press("r")
+	u.expect("418")
 	u.press("/", "ctrl+u", "up", "up")
 	u.expect("/ golang")
 }
@@ -371,6 +373,12 @@ func TestUIMouse(t *testing.T) {
 	if !u.typing {
 		t.Error("clicking the input does not focus it")
 	}
+	u.click(strings.Index(strings.Split(u.text(), "\n")[tabRow], "4 History"), tabRow)
+	u.expect("Videos you play show up here")
+	u.press("1", "p", "Mix", "enter", "p")
+	u.expect("Mix")
+	u.click(4, listTop+1) // below watch later
+	u.expect("Removed from Mix")
 }
 
 func TestUIPlay(t *testing.T) {
