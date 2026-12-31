@@ -336,15 +336,50 @@ func TestUIPlaylists(t *testing.T) {
 	u.press("j", "p", "Mix", "enter")
 	u.expect("Added to Mix")
 	u.press("3")
-	u.expect("Video number 1", "1/1")
-	u.press("o", "Mix", "enter")
-	u.expect("3 Mix", "Video number 2")
+	u.expect("▌ Watch later", "1 video", "  Mix", "+ New playlist", "enter open")
+	u.refuse("R rename", "enter play", "Video number")
+	u.press("enter")
+	u.expect("3 Playlists: Watch later", "Video number 1", "1/1", "esc back")
+	u.press("esc", "j", "enter")
+	u.expect("3 Playlists: Mix", "Video number 2")
 	u.press("R", "ctrl+u", "Songs", "enter")
-	u.expect("3 Songs")
+	u.expect("3 Playlists: Songs")
 	u.press("d")
 	u.expect("This playlist is empty")
+
+	u.press("4", "3")
+	u.expect("3 Playlists: Songs") // still open
+	u.press("3")
+	u.expect("▌ Songs", "empty", "R rename", "D delete")
+	u.press("a", "w", "c", "P", "y", "d", "r") // are for videos
+	u.expect("▌ Songs", "empty", "Watch later", "1 video")
+
+	u.press("j", "enter", "Talks", "enter")
+	u.expect("3 Playlists: Talks", "This playlist is empty")
+	u.press("esc", "k")
+	u.expect("▌ Songs", "Talks")
 	u.press("D", "down", "enter")
-	u.expect("Deleted Songs", "3 Watch later", "Video number 1")
+	u.expect("Deleted Songs", "Talks", "Watch later")
+	u.refuse("▌ Songs", "  Songs")
+	u.press("/", "talk", "enter", "enter", "D", "down", "enter")
+	u.expect("Deleted Talks", "Nothing matches the filter")
+	u.press("esc")
+	u.expect("Watch later", "+ New playlist")
+}
+
+// A channel opened from a playlist leads back to it, if it is still there.
+func TestUIPlaylistChannel(t *testing.T) {
+	u := newUI(t, 100, 20)
+	u.press("/", "x", "enter", "w", "3")
+	u.click(5, listTop+1)
+	u.click(5, listTop+1)
+	u.expect("3 Playlists: Watch later")
+	u.press("c")
+	u.expect("5 Channel 1", "esc back")
+	u.press("esc")
+	u.expect("▌ Video number 1", "3 Playlists: Watch later")
+	u.press("c", "3", "esc", "5", "esc")
+	u.expect("▌ Watch later", "+ New playlist")
 }
 
 func TestUISubscriptions(t *testing.T) {
@@ -403,7 +438,7 @@ func TestUIUndo(t *testing.T) {
 	u.refreshLibrary()
 	u.press("4", "j", "d")
 	u.expect("Removed from history", "2/2")
-	u.press("u", "3", "o", "Mix", "enter", "j", "d")
+	u.press("u", "3", "j", "enter", "j", "d")
 	u.expect("Removed from Mix")
 	u.press("u", "u") // the second one does nothing
 	if got := ids(u.library.History); got != history {
@@ -600,7 +635,7 @@ func TestUIVideoCache(t *testing.T) {
 func TestUIRefetch(t *testing.T) {
 	u := newUI(t, 100, 20)
 	u.cfg.Thumbnails = "none"
-	u.press("/", "x", "enter", "w", "j", "w", "3", "r")
+	u.press("/", "x", "enter", "w", "j", "w", "3", "enter", "r")
 	done := func() bool { return !strings.HasPrefix(u.status, "Loading") }
 	u.waitFor(done)
 	u.expect("no longer on YouTube", "Video number 2")

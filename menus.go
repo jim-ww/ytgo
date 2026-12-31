@@ -56,27 +56,6 @@ func (a *app) playlistNames() []string {
 	return names
 }
 
-// pickPlaylist offers the playlists to show in the playlist tab.
-func (a *app) pickPlaylist() {
-	open := func(name string) {
-		a.playlist.input.set("")
-		a.playlist.setFilter("")
-		a.showPlaylist(name)
-	}
-	var choices []choice
-	for _, name := range a.playlistNames() {
-		count := fmt.Sprintf("(%d)", len(*a.library.playlist(name)))
-		choices = append(choices, choice{name, count, func() { open(name) }})
-	}
-	a.picker = newPicker("Open playlist, or type a name for a new one", choices)
-	a.picker.createLabel = "New playlist: "
-	a.picker.create = func(name string) {
-		if a.report(a.library.createPlaylist(name)) {
-			open(name)
-		}
-	}
-}
-
 // pickPlaylistFor offers the playlists to add v to, or to remove it from.
 func (a *app) pickPlaylistFor(v video) {
 	add := func(name string) {
@@ -99,41 +78,6 @@ func (a *app) pickPlaylistFor(v video) {
 	a.picker = newPicker("Add to playlist, or type a name for a new one", choices)
 	a.picker.createLabel = "New playlist: "
 	a.picker.create = add
-}
-
-func (a *app) renamePlaylist() {
-	name := a.playlist.name
-	if name == watchLaterName {
-		a.status = "This playlist cannot be renamed"
-		return
-	}
-	a.picker = newPicker("New name", nil)
-	a.picker.createLabel = "Rename to: "
-	a.picker.create = func(newName string) {
-		if a.report(a.library.renamePlaylist(name, newName)) {
-			a.showPlaylist(newName)
-		}
-	}
-	a.picker.input.set(name)
-	a.picker.filter()
-}
-
-func (a *app) deletePlaylist() {
-	name := a.playlist.name
-	if name == watchLaterName {
-		a.status = "This playlist cannot be deleted"
-		return
-	}
-	count := fmt.Sprintf("(%d videos)", len(*a.library.playlist(name)))
-	a.picker = newPicker("Delete "+name+"?", []choice{
-		{"Keep " + name, "", func() {}},
-		{"Delete " + name, count, func() {
-			if a.report(a.library.deletePlaylist(name)) {
-				a.status = "Deleted " + name
-			}
-			a.showPlaylist(watchLaterName)
-		}},
-	})
 }
 
 // pickTagsFor offers the tags to add to ch, or to remove from it.

@@ -116,7 +116,11 @@ func (a *app) drawTabs(lay layout) {
 	labels := make([]string, len(a.tabs()))
 	total := 1
 	for i, l := range a.tabs() {
-		labels[i] = fmt.Sprintf(" %d %s ", i+1, displaywidth.TruncateString(l.name, 30, "…"))
+		name := displaywidth.TruncateString(l.name, 30, "…")
+		if l == a.playlist {
+			name = a.playlists.name + ": " + name
+		}
+		labels[i] = fmt.Sprintf(" %d %s ", i+1, name)
 		total += displaywidth.String(labels[i]) + 1
 	}
 	a.tabEnds = a.tabEnds[:0]
@@ -199,6 +203,10 @@ func (a *app) drawList(lay layout) {
 			a.screen.PutStrStyled(0, y+1, "▌", styleAccent)
 		}
 		a.print(2, y, lay.listWidth-2, v.Title, title)
+		if l == a.playlists {
+			a.print(2, y+1, lay.listWidth-2, v.Duration, styleDim)
+			continue
+		}
 		x := 2
 		if a.library.isSaved(v.ID) {
 			x = a.print(x, y+1, lay.listWidth-x, "★ ", styleSaved)
@@ -225,7 +233,7 @@ func (a *app) drawPreview(lay layout, v video) thumbnail {
 
 	area := lay.preview
 	var thumb thumbnail
-	if a.preview.supported {
+	if a.preview.supported && v.ID != "" {
 		cellW, cellH := a.cellSize()
 		cols, rows := area.width, max(area.height/2, area.height-detailsHeight)
 		if lay.stacked {
@@ -277,7 +285,7 @@ func (a *app) drawPreview(lay layout, v video) thumbnail {
 func (a *app) drawStatus(lay layout) {
 	y := lay.height - 2
 	right := lay.width - 1
-	if l := a.tab; len(l.visible) > 0 && a.picker == nil {
+	if l := a.tab; len(l.visible) > 0 && l != a.playlists && a.picker == nil {
 		position := fmt.Sprintf("%d/%d", l.selected+1, len(l.visible))
 		if l.ytdlp {
 			position = "via yt-dlp  " + position
@@ -407,7 +415,7 @@ func (a *app) loadImages(rows int) {
 	l := a.tab
 	var videos []video
 	for _, step := range []int{0, 1, -1, 2, -2, 3, 4, -3, rows, -rows} {
-		if i := l.selected + step; i >= 0 && i < len(l.visible) {
+		if i := l.selected + step; i >= 0 && i < len(l.visible) && l.visible[i].ID != "" {
 			videos = append(videos, l.visible[i])
 		}
 	}

@@ -29,7 +29,8 @@ type app struct {
 
 	search        *list
 	subscriptions *list
-	playlist      *list // named like the playlist it shows
+	playlists     *list // of the playlists themselves, see showPlaylists
+	playlist      *list // named like the playlist it shows, or "" if none is open
 	history       *list
 	channel       *list   // nil unless a channel is open
 	opened        channel // the one shown in channel
@@ -68,7 +69,8 @@ func newApp(cfg config, lib *library) *app {
 		youtube:       newYouTube(cfg),
 		updates:       make(chan func()),
 		search:        &list{name: "Search", empty: "Press / to search YouTube"},
-		playlist:      &list{name: watchLaterName},
+		playlists:     &list{name: "Playlists"},
+		playlist:      &list{},
 		subscriptions: &list{},
 		feedSort:      cfg.FeedSort,
 		hideWatched:   cfg.HideWatched,
@@ -399,7 +401,7 @@ func (a *app) click(x, y int, when time.Time) {
 	a.status = ""
 	if y == tabRow {
 		if i := slices.IndexFunc(a.tabEnds, func(end int) bool { return x < end }); i >= 0 {
-			a.openTab(a.tabs()[i])
+			a.chooseTab(i)
 		}
 		return
 	}
@@ -418,7 +420,11 @@ func (a *app) click(x, y int, when time.Time) {
 	a.moveTo(i)
 	if v, ok := a.tab.current(); ok && double {
 		a.lastClick = time.Time{}
-		a.play([]video{v}, false)
+		if a.tab == a.playlists {
+			a.openPlaylist()
+		} else {
+			a.play([]video{v}, false)
+		}
 	}
 }
 
@@ -431,7 +437,11 @@ func (a *app) report(err error) bool {
 }
 
 func (a *app) tabs() []*list {
-	tabs := []*list{a.search, a.subscriptions, a.playlist, a.history}
+	playlists := a.playlists
+	if a.playlist.name != "" {
+		playlists = a.playlist
+	}
+	tabs := []*list{a.search, a.subscriptions, playlists, a.history}
 	if a.channel != nil {
 		tabs = append(tabs, a.channel)
 	}
@@ -439,11 +449,24 @@ func (a *app) tabs() []*list {
 }
 
 func (a *app) openTab(l *list) {
+	if l == a.playlist && a.playlist.name == "" {
+		l = a.playlists // closed since
+	}
 	a.tab = l
 	a.typing = false
 	if l == a.subscriptions && !l.loading {
 		a.loadFeed(false)
 	}
+}
+
+// chooseTab opens a tab, or goes back to all playlists if one is open there.
+func (a *app) chooseTab(i int) {
+	l := a.tabs()[i]
+	if l == a.playlist && l == a.tab {
+		a.closePlaylist()
+		return
+	}
+	a.openTab(l)
 }
 
 func (a *app) cycleTab(step int) {
@@ -453,7 +476,7 @@ func (a *app) cycleTab(step int) {
 }
 
 // goBack clears the filter of the current tab or, without one, closes the
-// channel.
+// channel or playlist.
 func (a *app) goBack() {
 	switch {
 	case a.tab.filter != "":
@@ -463,6 +486,8 @@ func (a *app) goBack() {
 		a.channel.abort()
 		a.channel = nil
 		a.openTab(a.previous)
+	case a.tab == a.playlist:
+		a.closePlaylist()
 	}
 }
 
@@ -475,7 +500,7 @@ func (a *app) refreshLibrary() {
 			selected[l] = v
 		}
 	}
-	a.showPlaylist(a.playlist.name)
+	a.showPlaylists()
 	a.history.setVideos(a.library.History)
 	for l, v := range selected {
 		if i := slices.IndexFunc(l.visible, func(other video) bool { return other.ID == v.ID }); i >= 0 {
@@ -519,19 +544,6 @@ func (a *app) openChannel(ch channel) {
 	})
 	a.openTab(a.channel)
 	a.loadMore(a.channel)
-}
-
-func (a *app) showPlaylist(name string) {
-	videos := a.library.playlist(name)
-	if videos == nil { // removed by another instance
-		name, videos = watchLaterName, &a.library.WatchLater
-	}
-	a.playlist.name = name
-	a.playlist.empty = "This playlist is empty"
-	if name == watchLaterName {
-		a.playlist.empty = "Nothing saved yet, press w on a video to add it"
-	}
-	a.playlist.setVideos(*videos)
 }
 
 // currentChannel returns the open channel or that of the selected video. It

@@ -50,6 +50,7 @@ Press `?` for all keys. The most important ones:
 | `1`-`5`, `tab` | switch tab |
 | `s` | subscribe to the channel |
 | `w`, `p` | add to watch later, to a playlist |
+| `esc` | close the channel or playlist |
 | `c` | open the channel |
 
 ### Import from FreeTube
