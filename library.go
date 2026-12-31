@@ -271,6 +271,30 @@ func (l *library) createPlaylist(name string) error {
 	})
 }
 
+func errPlaylistExists(name string) error {
+	return fmt.Errorf("there already is a playlist named %s", name)
+}
+
+// newPlaylist creates a playlist with the given videos.
+func (l *library) newPlaylist(name string, videos []video) error {
+	exists := false
+	err := l.update(func() {
+		if exists = l.playlist(name) != nil; exists {
+			return
+		}
+		videos = slices.Clone(videos)
+		for i := range videos {
+			v := &videos[i]
+			v.AddedAt, v.WatchedAt, v.Position = time.Now().UTC(), time.Time{}, 0
+		}
+		l.Playlists = append(l.Playlists, playlist{Name: name, Videos: videos})
+	})
+	if exists {
+		return errPlaylistExists(name)
+	}
+	return err
+}
+
 func (l *library) deletePlaylist(name string) error {
 	return l.update(func() {
 		l.Playlists = slices.DeleteFunc(l.Playlists, func(p playlist) bool { return p.Name == name })
@@ -279,7 +303,7 @@ func (l *library) deletePlaylist(name string) error {
 
 func (l *library) renamePlaylist(name, newName string) error {
 	if newName != name && l.playlist(newName) != nil {
-		return fmt.Errorf("there already is a playlist named %s", newName)
+		return errPlaylistExists(newName)
 	}
 	return l.update(func() {
 		for i := range l.Playlists {

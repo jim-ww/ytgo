@@ -52,6 +52,7 @@ Press `?` for all keys. The most important ones:
 | `1`-`6`, `tab` | switch tab |
 | `s` | subscribe to the channel |
 | `w`, `p` | add to watch later, to a playlist |
+| `C` | copy a playlist of YouTube to a local one |
 | `esc` | close the channel or playlist |
 | `S` | sort subscriptions, history or playlist |
 | `c` | open the channel |

@@ -573,22 +573,6 @@ func (a *app) runSearch() {
 	a.loadMore(a.search)
 }
 
-// openOnline opens a playlist of YouTube at the given video, if any. The name is
-// shown until the real one is known.
-func (a *app) openOnline(id, name, videoID string) {
-	l := a.online
-	l.name, l.empty = name, "This playlist is empty"
-	l.error = "This playlist cannot be loaded right now, press r to try again"
-	l.input.set("")
-	l.filter = ""
-	l.reset(func(ctx context.Context, token string) (page, error) {
-		return a.youtube.playlistVideos(ctx, id, token)
-	})
-	l.seek = videoID
-	a.openTab(l)
-	a.loadMore(l)
-}
-
 func (a *app) openChannel(ch channel) {
 	if a.tab == a.channel && ch.ID == a.opened.ID {
 		return
@@ -651,7 +635,7 @@ func (a *app) loadMore(l *list) {
 			l.loading = false
 			if err != nil {
 				a.report(err)
-				l.failed = true
+				l.failed, l.completed = true, nil
 				if len(l.all) == 0 {
 					l.empty = l.error
 				}
@@ -660,7 +644,9 @@ func (a *app) loadMore(l *list) {
 			if l == a.online && p.title != "" {
 				l.name = p.title
 			}
+			before := len(l.all)
 			l.appendPage(p)
+			a.continueLoading(l, len(l.all)-before)
 		})
 	}()
 }

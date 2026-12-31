@@ -391,6 +391,34 @@ func TestUISearchKinds(t *testing.T) {
 	u.refuse("Search: ")
 }
 
+func TestUICopyPlaylist(t *testing.T) {
+	u := newUI(t, 160, 20)
+	copied := func() bool { return strings.HasPrefix(u.status, "Copied") }
+	u.press("/", "youtube.com/playlist?list=PL0000000001", "enter")
+	u.expect("1/20", "C copy playlist")
+	u.press("C")
+	u.expect("Copy to new playlist: Title of PL0000000001")
+	u.press("enter")
+	u.waitFor(copied)
+	u.expect("Copied 25 videos to Title of PL0000000001") // all pages
+	got := *u.library.playlist("Title of PL0000000001")
+	if len(got) != 25 || got[24].ID != testVideo(25).ID || got[0].AddedAt.IsZero() {
+		t.Errorf("copied %+v", got)
+	}
+
+	// From the search results, under a name that is taken.
+	u.press("esc", "/", "ctrl+u", "ctrl+t", "x", "enter", "C", "ctrl+u", "Title of PL0000000001", "enter")
+	u.expect("there already is a playlist")
+	u.press("C", "ctrl+u", "Mix", "enter")
+	u.waitFor(copied)
+	if got := u.library.playlist("Mix"); got == nil || len(*got) != 25 {
+		t.Errorf("copied %+v", got)
+	}
+	if got := u.unusedPlaylistName("Mix"); got != "Mix (2)" {
+		t.Errorf("unused name is %q", got)
+	}
+}
+
 func TestUIVideoLink(t *testing.T) {
 	u := newUI(t, 120, 20)
 	u.press("/", "ctrl+t", "https://youtu.be/"+testVideo(3).ID, "enter")

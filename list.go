@@ -28,6 +28,8 @@ type list struct {
 	failed   bool               // to load the next page
 	progress string             // of loading, if known
 	cancel   context.CancelFunc // aborts the running fetch, if loading
+
+	completed func() // called once all pages are loaded, see complete
 }
 
 // reset empties the list and makes fetch the source of its videos.
@@ -39,6 +41,7 @@ func (l *list) reset(fetch func(context.Context, string) (page, error)) {
 }
 
 func (l *list) abort() {
+	l.completed = nil
 	if l.loading {
 		l.cancel()
 		l.loading = false

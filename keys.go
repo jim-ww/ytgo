@@ -87,6 +87,7 @@ func (a *app) bindings() []binding {
 		{keys: []string{"r"}, help: "try again, after loading failed", hint: "try again", off: !a.tab.failed, run: func() { a.loadMore(a.tab) }},
 		{keys: []string{"d", "delete"}, help: "remove from history or playlist", hint: "remove", off: !saved, run: withVideo(a.remove)},
 		{keys: []string{"r"}, help: "load title and thumbnail again, in history and playlists", hint: "reload", off: !saved, run: withVideo(a.refetch)},
+		{keys: []string{"C"}, help: "copy a playlist of YouTube to a new one of yours", hint: "copy playlist", off: a.tab != a.online && current.kind != kindPlaylist, run: a.copyOnline},
 		{keys: []string{"R"}, help: "rename playlist", hint: "rename", off: a.changeablePlaylist() == "", run: a.renamePlaylist},
 		{keys: []string{"D"}, help: "delete playlist", hint: "delete", off: a.changeablePlaylist() == "", run: a.deletePlaylist},
 
