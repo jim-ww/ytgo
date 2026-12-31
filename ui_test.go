@@ -261,6 +261,7 @@ func (u *ui) waitFor(done func() bool) {
 		select {
 		case update := <-u.updates:
 			update()
+		case <-u.screen.EventQ(): // of the screen itself, as tests send none
 		case <-time.After(10 * time.Millisecond):
 		case <-timeout:
 			u.t.Fatalf("timeout, the screen shows:\n%s", u.text())
@@ -852,5 +853,36 @@ func TestBindings(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+func TestUITabPreview(t *testing.T) {
+	u := newUI(t, 100, 30)
+	u.images = newImageCache(func(context.Context, video, int, int) ([]byte, error) {
+		return []byte("image"), nil
+	}, u.post)
+	u.preview.supported = true
+	if err := u.library.addHistory(testVideo(9)); err != nil {
+		t.Fatal(err)
+	}
+	u.refreshLibrary()
+	u.press("/", "golang", "enter")
+	u.waitFor(func() bool {
+		u.draw()
+		return u.preview.drawn && len(u.images.loading) == 0
+	})
+	u.preview.rested()
+
+	// The image of the other tab is there already, but input comes first.
+	u.press("4")
+	u.screen.EventQ() <- tcell.NewEventKey(tcell.KeyRune, "1", tcell.ModNone)
+	u.draw()
+	if u.preview.drawn {
+		t.Error("drew an image with a key waiting")
+	}
+	<-u.screen.EventQ()
+	u.draw()
+	if !u.preview.drawn {
+		t.Error("the image of the other tab was not loaded ahead of time")
 	}
 }

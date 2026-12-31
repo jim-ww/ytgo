@@ -429,13 +429,21 @@ func (a *app) loadImages(rows int) {
 	if size.height == 0 || a.preview.moving {
 		return
 	}
-	l := a.tab
 	var videos []video
-	for _, step := range []int{0, 1, -1, 2, -2, 3, 4, -3, rows, -rows} {
-		if i := l.selected + step; i >= 0 && i < len(l.visible) && l.visible[i].ID != "" {
-			videos = append(videos, l.visible[i])
+	add := func(l *list, steps ...int) {
+		for _, step := range steps {
+			if i := l.selected + step; i >= 0 && i < len(l.visible) && l.visible[i].ID != "" {
+				videos = append(videos, l.visible[i])
+			}
 		}
 	}
+	add(a.tab, 0, 1, -1)
+	for _, l := range a.tabs() {
+		if l != a.tab {
+			add(l, 0)
+		}
+	}
+	add(a.tab, 2, -2, 3, 4, -3, rows, -rows)
 	a.images.want(a.ctx, videos, size.width, size.height)
 }
 
@@ -446,6 +454,9 @@ func (a *app) drawThumbnail() {
 	data := a.images.get(p.thumbnail.image)
 	if data == nil || p.drawn || p.moving {
 		return
+	}
+	if len(a.screen.EventQ()) > 0 {
+		return // the next draw follows at once, and may not need the image
 	}
 	tty, ok := a.screen.Tty()
 	if !ok {
