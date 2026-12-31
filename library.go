@@ -93,7 +93,7 @@ func (l *library) update(change func()) error {
 	l.loaded = nil // until saved
 	change()
 	l.Version = libraryVersion
-	data, err := json.MarshalIndent(l, "", "  ")
+	data, err := json.Marshal(l)
 	if err != nil {
 		return err
 	}
