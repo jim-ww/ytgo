@@ -85,6 +85,7 @@ func (a *app) bindings() []binding {
 		{keys: []string{"q"}, help: "quit", hint: "quit", run: func() { a.quitting = true }},
 		{keys: []string{"y"}, help: "copy link", hint: "copy link", run: withVideo(a.copyLink)},
 		{keys: []string{"a"}, help: "play audio only", hint: "audio", run: withVideo(func(v video) { a.play([]video{v}, true) })},
+		{keys: []string{"v"}, help: "play video in another quality, once", hint: "quality", run: withVideo(a.pickQuality)},
 		{keys: []string{"w"}, help: "add to or remove from watch later", hint: "watch later", run: withVideo(a.toggleWatchLater)},
 		{keys: []string{"p"}, help: "add to playlist, or to a new one", hint: "add to playlist", run: withVideo(a.pickPlaylistFor)},
 		{keys: []string{"P"}, help: "play this video and all below it", hint: "play all", run: func() { a.playFrom(false) }},

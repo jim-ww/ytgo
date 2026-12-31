@@ -14,7 +14,30 @@ func (a *app) playFrom(audioOnly bool) {
 }
 
 // play plays videos one after another.
-func (a *app) play(videos []video, audioOnly bool) {
+func (a *app) play(videos []video, audioOnly bool) { a.playWith(a.cfg, videos, audioOnly) }
+
+// playInQuality plays v in at most the given height, whatever the config says.
+// If v is playing already, this takes over from there.
+func (a *app) playInQuality(v video, height int) {
+	cfg := a.cfg
+	cfg.MaxHeight = height
+	// A saved copy may have another quality, and this one is not to replace it.
+	cfg.VideoCacheMB = 0
+
+	videos := []video{v}
+	for _, p := range a.playing {
+		if !p.audioOnly && !p.stopped && p.current().ID == v.ID {
+			a.savePosition(p)
+			videos = slices.Clone(p.videos[p.progress.index:])
+			cfg.Resume = true
+			p.stop()
+			break
+		}
+	}
+	a.playWith(cfg, videos, false)
+}
+
+func (a *app) playWith(cfg config, videos []video, audioOnly bool) {
 	for i := range videos {
 		videos[i].Position = 0
 		if watched := a.library.watched(videos[i].ID); watched != nil {
@@ -26,15 +49,15 @@ func (a *app) play(videos []video, audioOnly bool) {
 	}
 	a.refreshLibrary()
 
-	if a.cfg.TerminalVideo && !audioOnly {
-		a.playInTerminal(videos)
+	if cfg.TerminalVideo && !audioOnly {
+		a.playInTerminal(cfg, videos)
 		return
 	}
 	if audioOnly {
 		a.stopAudio()
 	}
 	var p *playback
-	p, err := startPlayback(a.cfg, videos, audioOnly, func(now progress) {
+	p, err := startPlayback(cfg, videos, audioOnly, func(now progress) {
 		a.post(func() { a.progressed(p, now) })
 	})
 	if !a.report(err) {
@@ -47,12 +70,12 @@ func (a *app) play(videos []video, audioOnly bool) {
 	}()
 }
 
-func (a *app) playInTerminal(videos []video) {
+func (a *app) playInTerminal(cfg config, videos []video) {
 	if !a.report(a.screen.Suspend()) {
 		return
 	}
 	var seen []progress // to catch up with, as nothing else runs until then
-	p, err := startInTerminal(a.cfg, videos, func(now progress) { seen = append(seen, now) })
+	p, err := startInTerminal(cfg, videos, func(now progress) { seen = append(seen, now) })
 	if err == nil {
 		err = p.wait()
 	}

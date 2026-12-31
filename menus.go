@@ -22,6 +22,23 @@ func (a *app) pickChannel() {
 	a.picker = newPicker("Open channel", choices)
 }
 
+// pickQuality offers the qualities to play v in, this one time.
+func (a *app) pickQuality(v video) {
+	const highest = 4320 // that YouTube has
+	var choices []choice
+	for _, height := range []int{highest, 2160, 1440, 1080, 720, 480, 360} {
+		name, detail := fmt.Sprintf("%dp", height), ""
+		if height == highest {
+			name = "Best"
+		}
+		if height == a.cfg.MaxHeight {
+			detail = "(max_height)"
+		}
+		choices = append(choices, choice{name, detail, func() { a.playInQuality(v, height) }})
+	}
+	a.picker = newPicker("Play once in at most", choices)
+}
+
 // showHelp lists the keys. Choosing one only closes the list.
 func (a *app) showHelp() {
 	var choices []choice

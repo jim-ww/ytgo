@@ -586,6 +586,39 @@ func TestUIControl(t *testing.T) {
 	u.refuse("space pause")
 }
 
+func TestUIQuality(t *testing.T) {
+	log := installFakeMPV(t)
+	u := newUI(t, 100, 20)
+	u.cfg.VideoCacheMB = 1
+	u.videos = newVideoCache(u.cfg)
+	u.cfg.MaxHeight, u.cfg.Resume = 1080, false
+	v := testVideo(1)
+	saved := u.videos.path(v.ID, false)
+	if err := writeFile(saved, []byte("saved")); err != nil {
+		t.Fatal(err)
+	}
+	u.press("/", "x", "enter", "enter")
+	u.waitFor(func() bool { return u.playing[0].progress.started })
+
+	u.press("v")
+	u.expect("Best", "1080p (max_height)", "360p")
+	u.press("4", "8", "0", "enter")
+	u.waitFor(func() bool { return len(u.playing) == 1 && u.playing[0].progress.started })
+	args, err := os.ReadFile(log)
+	want := strings.Join([]string{"--ytdl-format=bestvideo[height<=?480]+bestaudio/best[height<=?480]/best", "--{", "--start=42", v.url(), "--}"}, "\n")
+	if err != nil || !strings.HasSuffix(string(args), want) {
+		t.Errorf("mpv was called with %q, %v, want %q at the end", args, err, want)
+	}
+	if data, err := os.ReadFile(saved); string(data) != "saved" {
+		t.Errorf("saved copy is %q, %v", data, err)
+	}
+	if u.cfg.MaxHeight != 1080 {
+		t.Errorf("max_height is now %d", u.cfg.MaxHeight)
+	}
+	u.press("x")
+	u.waitFor(func() bool { return len(u.playing) == 0 })
+}
+
 // The UI has to draw at any size, whatever is on it.
 func TestUISizes(t *testing.T) {
 	for _, size := range [][2]int{{1, 1}, {5, 3}, {20, 6}, {40, 15}, {60, 40}, {200, 60}} {
