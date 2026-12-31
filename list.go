@@ -16,8 +16,11 @@ type list struct {
 	all      []video
 	visible  []video // the part of all that matches filter
 	filter   string
-	selected int // index into visible
-	offset   int // first visible row
+	selected int             // index into visible
+	offset   int             // first visible row
+	marked   map[string]bool // by ID, may have some that are gone
+	hidden   map[string]bool // by ID, not to be added
+	source   int             // changes with each reset
 
 	// fetch loads the page after token. It is nil for lists that are complete.
 	fetch    func(ctx context.Context, token string) (page, error)
@@ -37,6 +40,8 @@ func (l *list) reset(fetch func(context.Context, string) (page, error)) {
 	l.abort()
 	l.fetch, l.next, l.seek, l.failed, l.ytdlp = fetch, "", "", false, false
 	l.selected, l.offset = 0, 0
+	l.marked, l.hidden = nil, nil
+	l.source++
 	l.setVideos(nil)
 }
 
@@ -54,17 +59,30 @@ func (l *list) setVideos(videos []video) {
 	l.applyFilter()
 }
 
+// replaceVideos is setVideos with the selection staying on its video, if that is
+// still there.
+func (l *list) replaceVideos(videos []video) {
+	selected, _ := l.current()
+	l.setVideos(videos)
+	l.selectID(selected.ID)
+}
+
+// selectID selects the video with the given ID, if it is shown.
+func (l *list) selectID(id string) {
+	if i := slices.IndexFunc(l.visible, func(v video) bool { return v.ID == id }); i >= 0 {
+		l.moveTo(i)
+	}
+}
+
 // appendPage adds the videos of p that are not listed yet.
 func (l *list) appendPage(p page) {
-	l.all = appendNew(l.all, p.videos)
+	l.all = appendNew(l.all, without(p.videos, l.hidden))
 	l.next, l.ytdlp = p.next, l.ytdlp || p.ytdlp
 	if p.next == "" {
 		l.fetch = nil
 	}
 	l.applyFilter()
-	if i := slices.IndexFunc(l.visible, func(v video) bool { return v.ID == l.seek }); i >= 0 {
-		l.moveTo(i)
-	}
+	l.selectID(l.seek)
 	l.seek = ""
 }
 

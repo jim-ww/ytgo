@@ -206,12 +206,16 @@ func (a *app) drawList(lay layout) {
 			a.screen.PutStrStyled(0, y, "▌", styleAccent)
 			a.screen.PutStrStyled(0, y+1, "▌", styleAccent)
 		}
-		a.print(2, y, lay.listWidth-2, v.Title, title)
+		x := 2
+		if l.marked[v.ID] {
+			x = a.print(x, y, lay.listWidth-x, "● ", styleSaved)
+		}
+		a.print(x, y, lay.listWidth-x, v.Title, title)
 		if l == a.playlists {
 			a.print(2, y+1, lay.listWidth-2, v.Duration, styleDim)
 			continue
 		}
-		x := 2
+		x = 2
 		if a.library.isSaved(v.ID) {
 			x = a.print(x, y+1, lay.listWidth-x, "★ ", styleSaved)
 		}
@@ -292,6 +296,9 @@ func (a *app) drawStatus(lay layout) {
 	right := lay.width - 1
 	if l := a.tab; len(l.visible) > 0 && l != a.playlists && a.picker == nil {
 		position := fmt.Sprintf("%d/%d", l.selected+1, len(l.visible))
+		if n := len(l.markedVideos()); n > 0 {
+			position = fmt.Sprintf("%d marked  ", n) + position
+		}
 		if l.ytdlp {
 			position = "via yt-dlp  " + position
 		}

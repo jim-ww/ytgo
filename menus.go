@@ -56,26 +56,32 @@ func (a *app) playlistNames() []string {
 	return names
 }
 
-// pickPlaylistFor offers the playlists to add v to, or to remove it from.
-func (a *app) pickPlaylistFor(v video) {
+// pickPlaylist offers the playlists to add the targets to, or to remove them
+// from.
+func (a *app) pickPlaylist() {
+	videos := a.targets()
+	if len(videos) == 0 {
+		return
+	}
 	add := func(name string) {
-		if a.report(a.library.addToPlaylist(name, v)) {
-			a.status = "Added to " + name
+		if a.report(a.library.addToPlaylist(name, videos...)) {
+			a.status = "Added" + some(videos) + " to " + name
+			a.tab.marked = nil
 		}
 		a.refreshLibrary()
 	}
 	remove := func(name string) {
-		a.removeFrom(name, v)
+		a.removeFrom(name, videos)
 	}
 	var choices []choice
 	for _, name := range a.playlistNames() {
 		c := choice{name, "", func() { add(name) }}
-		if slices.ContainsFunc(*a.library.playlist(name), func(other video) bool { return other.ID == v.ID }) {
+		if containsAll(*a.library.playlist(name), videos) {
 			c = choice{name, "✓ added, select to remove", func() { remove(name) }}
 		}
 		choices = append(choices, c)
 	}
-	a.picker = newPicker("Add to playlist, or type a name for a new one", choices)
+	a.picker = newPicker("Add"+some(videos)+" to playlist, or type a name for a new one", choices)
 	a.picker.createLabel = "New playlist: "
 	a.picker.create = add
 }

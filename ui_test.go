@@ -419,6 +419,44 @@ func TestUICopyPlaylist(t *testing.T) {
 	}
 }
 
+func TestUIMarks(t *testing.T) {
+	u := newUI(t, 200, 20)
+	u.press("/", "x", "enter", "m", "j", "m")
+	u.expect("● Video number 1", "● Video number 3", "2 marked", "esc unmark")
+	u.press("w")
+	u.expect("Saved 2 videos to watch later")
+	u.refuse("●", "marked")
+	u.press("g", "M", "p", "Mix", "enter")
+	u.expect("Added 20 videos to Mix")
+	u.press("g", "m", "m", "m", "w") // one of them is new
+	u.expect("Saved to watch later")
+
+	u.press("3", "enter")
+	order := ids(*u.library.playlist(watchLaterName))
+	u.press("M", "d")
+	u.expect("Removed 3 videos from Watch later", "Nothing saved yet")
+	u.press("u")
+	if got := ids(*u.library.playlist(watchLaterName)); got != order {
+		t.Errorf("restored %s, want %s", got, order)
+	}
+	u.press("m", "esc")
+	u.expect("3 Playlists: Watch later")
+}
+
+func TestUILeaveOut(t *testing.T) {
+	u := newUI(t, 160, 20)
+	u.press("/", "youtube.com/playlist?list=PL0000000001", "enter", "j", "d")
+	u.expect("Left out, press u to undo", "2/19")
+	u.refuse("Video number 2 ")
+	u.press("m", "m", "d")
+	u.expect("Left out 2 videos", "▌ Video number 5", "2/17")
+	u.press("u")
+	u.expect("▌ Video number 5", "4/19", "Video number 3")
+	u.press("C", "enter")
+	u.waitFor(func() bool { return strings.HasPrefix(u.status, "Copied") })
+	u.expect("Copied 24 videos")
+}
+
 func TestUIVideoLink(t *testing.T) {
 	u := newUI(t, 120, 20)
 	u.press("/", "ctrl+t", "https://youtu.be/"+testVideo(3).ID, "enter")

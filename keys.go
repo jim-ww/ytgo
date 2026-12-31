@@ -63,6 +63,9 @@ func (a *app) bindings() []binding {
 	if a.tab == a.playlist || a.tab == a.online || a.tab == a.channel {
 		back = "back"
 	}
+	if len(a.tab.markedVideos()) > 0 {
+		back = "unmark"
+	}
 
 	all := []binding{
 		{keys: []string{"enter", "l", "right"}, help: "open playlist, in the list of them", hint: "open", off: notPlaylists, run: a.openPlaylist},
@@ -77,7 +80,7 @@ func (a *app) bindings() []binding {
 		{keys: []string{"-"}, help: "lower the volume", off: playing == nil, run: control("add", "volume", -5)},
 		{keys: []string{"+", "="}, help: "raise the volume", off: playing == nil, run: control("add", "volume", 5)},
 
-		{keys: []string{"esc", "backspace", "h", "left"}, help: "clear filter, close channel or playlist", hint: back, run: a.goBack},
+		{keys: []string{"esc", "backspace", "h", "left"}, help: "clear marks or filter, close channel or playlist", hint: back, run: a.goBack},
 		{keys: []string{"u"}, help: "undo the last removal", hint: "undo", off: a.undo == nil, run: func() { a.undo() }},
 
 		{keys: []string{"T"}, help: "choose which tag subscriptions show", hint: "tags", off: notFeed, run: a.pickFeedTag},
@@ -85,7 +88,7 @@ func (a *app) bindings() []binding {
 		{keys: []string{"H"}, help: "hide watched videos of subscriptions, or show them", hint: "hide watched", off: notFeed, run: a.toggleHideWatched},
 		{keys: []string{"r"}, help: "refresh subscriptions", hint: "refresh", off: notFeed, run: a.refreshFeed},
 		{keys: []string{"r"}, help: "try again, after loading failed", hint: "try again", off: !a.tab.failed, run: func() { a.loadMore(a.tab) }},
-		{keys: []string{"d", "delete"}, help: "remove from history or playlist", hint: "remove", off: !saved, run: withVideo(a.remove)},
+		{keys: []string{"d", "delete"}, help: "remove from history or playlist", hint: "remove", off: !saved && a.tab != a.online, run: a.remove},
 		{keys: []string{"r"}, help: "load title and thumbnail again, in history and playlists", hint: "reload", off: !saved, run: withVideo(a.refetch)},
 		{keys: []string{"C"}, help: "copy a playlist of YouTube to a new one of yours", hint: "copy playlist", off: a.tab != a.online && current.kind != kindPlaylist, run: a.copyOnline},
 		{keys: []string{"R"}, help: "rename playlist", hint: "rename", off: a.changeablePlaylist() == "", run: a.renamePlaylist},
@@ -98,8 +101,10 @@ func (a *app) bindings() []binding {
 		{keys: []string{"y"}, online: true, help: "copy link", hint: "copy link", run: withVideo(a.copyLink)},
 		{keys: []string{"a"}, video: true, help: "play audio only", hint: "audio", run: withVideo(func(v video) { a.play([]video{v}, true) })},
 		{keys: []string{"v"}, video: true, help: "play video in another quality, once", hint: "quality", run: withVideo(a.pickQuality)},
-		{keys: []string{"w"}, video: true, help: "add to or remove from watch later", hint: "watch later", run: withVideo(a.toggleWatchLater)},
-		{keys: []string{"p"}, video: true, help: "add to playlist, or to a new one", hint: "add to playlist", run: withVideo(a.pickPlaylistFor)},
+		{keys: []string{"w"}, video: true, help: "add to or remove from watch later", hint: "watch later", run: a.toggleWatchLater},
+		{keys: []string{"p"}, video: true, help: "add to playlist, or to a new one", hint: "add to playlist", run: a.pickPlaylist},
+		{keys: []string{"m"}, video: true, help: "mark video, for other keys to apply to all marked ones", hint: "mark", run: a.toggleMark},
+		{keys: []string{"M"}, video: true, help: "mark all videos, or none", run: a.toggleAllMarks},
 		{keys: []string{"P"}, video: true, help: "play this video and all below it", hint: "play all", run: func() { a.playFrom(false) }},
 		{keys: []string{"A"}, video: true, help: "the same, audio only", run: func() { a.playFrom(true) }},
 		{keys: []string{"c"}, online: true, help: "open channel", hint: "channel", run: withVideo(func(v video) { a.openChannel(v.channel()) })},

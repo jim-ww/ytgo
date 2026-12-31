@@ -35,8 +35,8 @@ func TestLibrary(t *testing.T) {
 		second.addHistory(video{ID: "b"}),
 		first.addHistory(video{ID: "c"}),
 		second.addHistory(video{ID: "a"}),
-		first.setWatchLater(video{ID: "d"}, true),
-		first.removeHistory("b"),
+		first.addToPlaylist(watchLaterName, video{ID: "d"}),
+		first.removeHistory(video{ID: "b"}),
 	} {
 		if err != nil {
 			t.Fatal(err)
@@ -261,10 +261,10 @@ func TestLookupAfterChanges(t *testing.T) {
 	check("a watched", true, false, false)
 	do(lib.addHistory(b))
 	check("b watched", true, true, false)
-	do(lib.setWatchLater(a, true))
+	do(lib.addToPlaylist(watchLaterName, a))
 	check("a saved", true, true, true)
-	do(lib.removeHistory(b.ID))
+	do(lib.removeHistory(b))
 	check("b removed", true, false, true)
-	do(lib.setWatchLater(a, false))
+	do(lib.removeFromPlaylist(watchLaterName, a))
 	check("a no longer saved", true, false, false)
 }

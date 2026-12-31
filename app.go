@@ -306,41 +306,6 @@ func (a *app) inputChanged() {
 	}
 }
 
-func (a *app) toggleWatchLater(v video) {
-	if a.library.isSaved(v.ID) {
-		a.removeFrom(watchLaterName, v)
-		return
-	}
-	if a.report(a.library.setWatchLater(v, true)) {
-		a.status = "Saved to watch later"
-	}
-	a.refreshLibrary()
-}
-
-// remove takes v out of the history or the open playlist.
-func (a *app) remove(v video) {
-	if a.tab != a.history {
-		a.removeFrom(a.playlist.name, v)
-		return
-	}
-	if a.report(a.library.removeHistory(v.ID)) {
-		a.removed("Removed from history", func() error { return a.library.restoreHistory(v) })
-	}
-	a.refreshLibrary()
-}
-
-func (a *app) removeFrom(playlist string, v video) {
-	i := slices.IndexFunc(*a.library.playlist(playlist), func(other video) bool { return other.ID == v.ID })
-	if i < 0 {
-		return
-	}
-	v = (*a.library.playlist(playlist))[i]
-	if a.report(a.library.removeFromPlaylist(playlist, v.ID)) {
-		a.removed("Removed from "+playlist, func() error { return a.library.insertIntoPlaylist(playlist, i, v) })
-	}
-	a.refreshLibrary()
-}
-
 // removed tells the user about a removal, which restore reverts.
 func (a *app) removed(status string, restore func() error) {
 	a.status = status + ", press u to undo"
@@ -495,10 +460,12 @@ func (a *app) cycleTab(step int) {
 	a.openTab(tabs[(i+step+len(tabs))%len(tabs)])
 }
 
-// goBack clears the filter of the current tab or, without one, closes the
-// channel or playlist.
+// goBack clears the marks or the filter of the current tab or, without either,
+// closes the channel or playlist.
 func (a *app) goBack() {
 	switch {
+	case len(a.tab.markedVideos()) > 0:
+		a.tab.marked = nil
 	case a.tab.filter != "":
 		a.tab.input.set("")
 		a.tab.setFilter("")
@@ -527,9 +494,7 @@ func (a *app) refreshLibrary() {
 	a.showPlaylists()
 	a.history.setVideos(inOrder(a.library.History, a.library.HistoryOrder))
 	for l, v := range selected {
-		if i := slices.IndexFunc(l.visible, func(other video) bool { return other.ID == v.ID }); i >= 0 {
-			l.moveTo(i)
-		}
+		l.selectID(v.ID)
 	}
 }
 

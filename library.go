@@ -120,22 +120,21 @@ func (l *library) addHistory(v video) error {
 		if watched := l.watched(v.ID); watched != nil {
 			v.Position = watched.Position
 		}
-		l.History = append([]video{v}, without(l.History, v.ID)...)
+		l.History = append([]video{v}, without(l.History, idSet([]video{v}))...)
 	})
 }
 
-// restoreHistory puts v back to where it was in the history, unless it has been
-// watched again.
-func (l *library) restoreHistory(v video) error {
+// restoreHistory puts videos back to where they were in the history, except for
+// those that have been watched again.
+func (l *library) restoreHistory(videos ...video) error {
 	return l.update(func() {
-		if l.watched(v.ID) != nil {
-			return
+		for _, v := range without(videos, idSet(l.History)) {
+			i := slices.IndexFunc(l.History, func(other video) bool { return other.WatchedAt.Before(v.WatchedAt) })
+			if i < 0 {
+				i = len(l.History)
+			}
+			l.History = slices.Insert(l.History, i, v)
 		}
-		i := slices.IndexFunc(l.History, func(other video) bool { return other.WatchedAt.Before(v.WatchedAt) })
-		if i < 0 {
-			i = len(l.History)
-		}
-		l.History = slices.Insert(l.History, i, v)
 	})
 }
 
@@ -188,8 +187,8 @@ func (l *library) setPosition(id string, position int) error {
 	})
 }
 
-func (l *library) removeHistory(id string) error {
-	return l.update(func() { l.History = without(l.History, id) })
+func (l *library) removeHistory(videos ...video) error {
+	return l.update(func() { l.History = without(l.History, idSet(videos)) })
 }
 
 func (l *library) addSearch(query string) error {
@@ -200,15 +199,14 @@ func (l *library) addSearch(query string) error {
 	})
 }
 
-// setWatchLater saves v for later, or removes it.
-func (l *library) setWatchLater(v video, saved bool) error {
-	return l.update(func() {
-		l.WatchLater = without(l.WatchLater, v.ID)
-		if saved {
-			v.AddedAt, v.WatchedAt, v.Position = time.Now().UTC(), time.Time{}, 0
-			l.WatchLater = append([]video{v}, l.WatchLater...)
-		}
-	})
+// justAdded returns videos as they are to be stored in a playlist.
+func justAdded(videos []video) []video {
+	videos = slices.Clone(videos)
+	for i := range videos {
+		v := &videos[i]
+		v.AddedAt, v.WatchedAt, v.Position = time.Now().UTC(), time.Time{}, 0
+	}
+	return videos
 }
 
 // playlist returns the videos of the playlist with the given name, which may be
@@ -238,28 +236,29 @@ func (l *library) playlistOrder(name string) *string {
 	return nil
 }
 
-// insertIntoPlaylist puts v at position i, moving it there if the playlist has it.
-func (l *library) insertIntoPlaylist(name string, i int, v video) error {
+// restoreToPlaylist undoes the removal of videos from a playlist.
+func (l *library) restoreToPlaylist(name string, removed []placed) error {
 	return l.update(func() {
 		if videos := l.playlist(name); videos != nil {
-			others := without(*videos, v.ID)
-			*videos = slices.Insert(others, min(i, len(others)), v)
+			*videos = putBack(*videos, removed)
 		}
 	})
 }
 
-// addToPlaylist appends v to a playlist, creating it if necessary.
-func (l *library) addToPlaylist(name string, v video) error {
-	if name == watchLaterName {
-		return l.setWatchLater(v, true)
-	}
+// addToPlaylist appends videos to a playlist, creating it if necessary. Those to
+// watch later come first instead.
+func (l *library) addToPlaylist(name string, added ...video) error {
+	added = justAdded(added)
 	return l.update(func() {
+		if name == watchLaterName {
+			l.WatchLater = append(added, without(l.WatchLater, idSet(added))...)
+			return
+		}
 		if l.playlist(name) == nil {
 			l.Playlists = append(l.Playlists, playlist{Name: name})
 		}
 		videos := l.playlist(name)
-		v.AddedAt, v.WatchedAt, v.Position = time.Now().UTC(), time.Time{}, 0
-		*videos = appendNew(*videos, []video{v})
+		*videos = appendNew(*videos, added)
 	})
 }
 
@@ -282,12 +281,7 @@ func (l *library) newPlaylist(name string, videos []video) error {
 		if exists = l.playlist(name) != nil; exists {
 			return
 		}
-		videos = slices.Clone(videos)
-		for i := range videos {
-			v := &videos[i]
-			v.AddedAt, v.WatchedAt, v.Position = time.Now().UTC(), time.Time{}, 0
-		}
-		l.Playlists = append(l.Playlists, playlist{Name: name, Videos: videos})
+		l.Playlists = append(l.Playlists, playlist{Name: name, Videos: justAdded(videos)})
 	})
 	if exists {
 		return errPlaylistExists(name)
@@ -314,10 +308,10 @@ func (l *library) renamePlaylist(name, newName string) error {
 	})
 }
 
-func (l *library) removeFromPlaylist(name, id string) error {
+func (l *library) removeFromPlaylist(name string, removed ...video) error {
 	return l.update(func() {
 		if videos := l.playlist(name); videos != nil {
-			*videos = without(*videos, id)
+			*videos = without(*videos, idSet(removed))
 		}
 	})
 }
@@ -468,8 +462,9 @@ func index(videos []video) map[string]int {
 }
 
 // without returns a copy of videos that lacks the one with the given ID.
-func without(videos []video, id string) []video {
-	return slices.DeleteFunc(slices.Clone(videos), func(v video) bool { return v.ID == id })
+// without returns a copy of videos that lacks those with the given IDs.
+func without(videos []video, ids map[string]bool) []video {
+	return slices.DeleteFunc(slices.Clone(videos), func(v video) bool { return ids[v.ID] })
 }
 
 // writeFile atomically replaces the file at path, creating parent directories.
