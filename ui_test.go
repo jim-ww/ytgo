@@ -1085,6 +1085,28 @@ func TestUIQuitWhilePlaying(t *testing.T) {
 	}
 }
 
+func TestUIStartTab(t *testing.T) {
+	for _, name := range startTabs {
+		u := newUI(t, 100, 20)
+		u.cfg.StartTab = name
+		u.start("")
+		if got := strings.ToLower(u.tab.name); got != name {
+			t.Errorf("starts in %q, want %q", got, name)
+		}
+		if u.typing != (name == "search") {
+			t.Errorf("%s: typing is %t", name, u.typing)
+		}
+	}
+
+	u := newUI(t, 100, 20)
+	u.cfg.StartTab = "history"
+	u.start("x")
+	if u.tab != u.search {
+		t.Errorf("a query starts in %q, want the search", u.tab.name)
+	}
+	u.waitFor(func() bool { return !u.search.loading })
+}
+
 // With play_in_background set, quitting does not ask.
 func TestUIQuitWithoutAsking(t *testing.T) {
 	installFakeMPV(t)

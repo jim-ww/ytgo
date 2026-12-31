@@ -55,6 +55,11 @@ func TestLoadConfig(t *testing.T) {
 		t.Error("no error for unknown thumbnails")
 	}
 
+	write(`{"start_tab": "channel"}`)
+	if _, err := loadConfig(path); err == nil {
+		t.Error("no error for an unknown tab")
+	}
+
 	write(`{"play_in_background": "sometimes"}`)
 	if _, err := loadConfig(path); err == nil {
 		t.Error("no error for an unknown background mode")

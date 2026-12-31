@@ -97,6 +97,7 @@ Optional, in `~/.config/ytgo/config.json`:
 | `video_cache_mb` | `4096` | their size limit, `0` to keep none; overrides `ytdl-format` of mpv unless `0` |
 | `max_height` | `1080` | maximum video quality, `0` for no limit |
 | `terminal_video` | `false` | play videos inside the terminal |
+| `start_tab` | `search` | tab to start in, unless given a search: `search`, `subscriptions`, `playlists`, `history` or `queue` |
 | `play_in_background` | `ask` | keep playing after quitting: `ask`, `always` or `never` |
 | `resume` | `true` | continue videos where they were stopped |
 | `search_history` | `true` | remember searches |

@@ -140,12 +140,7 @@ func (a *app) run(ctx context.Context, query string) error {
 
 	defer a.close()
 
-	if query != "" {
-		a.search.input.set(query)
-		a.submitSearch()
-	} else {
-		a.typing = true
-	}
+	a.start(query)
 
 	for !a.quitting {
 		a.draw()
@@ -170,6 +165,17 @@ func (a *app) run(ctx context.Context, query string) error {
 		}
 	}
 	return nil
+}
+
+// start searches for query or, without one, opens the tab set in the config.
+func (a *app) start(query string) {
+	if query != "" {
+		a.search.input.set(query)
+		a.submitSearch()
+		return
+	}
+	a.openTab(a.tabs()[slices.Index(startTabs, a.cfg.StartTab)])
+	a.typing = a.tab == a.search
 }
 
 // close saves what is still in progress.

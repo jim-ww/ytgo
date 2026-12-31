@@ -28,6 +28,7 @@ type config struct {
 	VideoDir     string `json:"video_dir"`      // where to keep videos
 	VideoCacheMB int    `json:"video_cache_mb"` // for how many to keep, 0 for none
 
+	StartTab         string `json:"start_tab"`          // one of startTabs
 	PlayInBackground string `json:"play_in_background"` // after quitting, one of backgroundModes
 
 	MaxHeight int `json:"max_height"` // of videos in pixels, 0 for any
@@ -41,6 +42,10 @@ type config struct {
 // backgroundModes are the values of play_in_background, the first one being the
 // default.
 var backgroundModes = []string{"ask", "always", "never"}
+
+// startTabs are the values of start_tab, in the order of app.tabs. The first one
+// is the default.
+var startTabs = []string{"search", "subscriptions", "playlists", "history", "queue"}
 
 func defaultConfigPath() string {
 	dir, err := os.UserConfigDir()
@@ -81,6 +86,7 @@ func loadConfig(path string) (config, error) {
 		Resume:           true,
 		VideosPerChannel: maxFeedVideos,
 		FeedSort:         feedOrders[0],
+		StartTab:         startTabs[0],
 		PlayInBackground: backgroundModes[0],
 	}
 
@@ -113,6 +119,9 @@ func loadConfig(path string) (config, error) {
 	}
 	if !slices.Contains(feedOrders, cfg.FeedSort) {
 		return cfg, fmt.Errorf("%s: feed_sort must be one of %s", path, strings.Join(feedOrders, ", "))
+	}
+	if !slices.Contains(startTabs, cfg.StartTab) {
+		return cfg, fmt.Errorf("%s: start_tab must be one of %s", path, strings.Join(startTabs, ", "))
 	}
 	if !slices.Contains(backgroundModes, cfg.PlayInBackground) {
 		return cfg, fmt.Errorf("%s: play_in_background must be one of %s", path, strings.Join(backgroundModes, ", "))
