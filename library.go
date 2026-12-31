@@ -19,7 +19,8 @@ const (
 // library is the user's local data, stored as JSON. All lists are ordered
 // newest first, except for the subscriptions and playlists.
 type library struct {
-	path string
+	path   string
+	loaded fs.FileInfo // the file as last read or written, if any
 
 	History       []video    `json:"history"`
 	WatchLater    []video    `json:"watch_later"`
@@ -38,7 +39,12 @@ func openLibrary(path string) (*library, error) {
 	return l, l.load()
 }
 
+// load reads the file, unless it is as this instance left it.
 func (l *library) load() error {
+	info, err := os.Stat(l.path)
+	if err == nil && l.loaded != nil && os.SameFile(info, l.loaded) && info.ModTime().Equal(l.loaded.ModTime()) {
+		return nil
+	}
 	data, err := os.ReadFile(l.path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
@@ -46,7 +52,7 @@ func (l *library) load() error {
 	if err != nil {
 		return fmt.Errorf("read library: %w", err)
 	}
-	fresh := library{path: l.path}
+	fresh := library{path: l.path, loaded: info}
 	if err := json.Unmarshal(data, &fresh); err != nil {
 		return fmt.Errorf("parse %s: %w", l.path, err)
 	}
@@ -57,9 +63,15 @@ func (l *library) load() error {
 // update applies change on top of the current file contents, so that several
 // running instances do not overwrite each other's additions.
 func (l *library) update(change func()) error {
+	unlock, err := lockFile(l.path + ".lock")
+	if err != nil {
+		return fmt.Errorf("lock library: %w", err)
+	}
+	defer unlock()
 	if err := l.load(); err != nil {
 		return err
 	}
+	l.loaded = nil // until saved
 	change()
 	data, err := json.MarshalIndent(l, "", "  ")
 	if err != nil {
@@ -68,7 +80,8 @@ func (l *library) update(change func()) error {
 	if err := writeFile(l.path, data); err != nil {
 		return fmt.Errorf("save library: %w", err)
 	}
-	return nil
+	l.loaded, err = os.Stat(l.path)
+	return err
 }
 
 func (l *library) addHistory(v video) error {
@@ -288,8 +301,9 @@ func (l *library) isSaved(id string) bool {
 	return slices.ContainsFunc(l.WatchLater, func(v video) bool { return v.ID == id })
 }
 
+// without returns a copy of videos that lacks the one with the given ID.
 func without(videos []video, id string) []video {
-	return slices.DeleteFunc(videos, func(v video) bool { return v.ID == id })
+	return slices.DeleteFunc(slices.Clone(videos), func(v video) bool { return v.ID == id })
 }
 
 // writeFile atomically replaces the file at path, creating parent directories.

@@ -1,7 +1,9 @@
 package main
 
 import (
+	"errors"
 	"path/filepath"
+	"sync"
 	"testing"
 )
 
@@ -87,5 +89,48 @@ func TestPlaylists(t *testing.T) {
 	}
 	if lib.playlist("mix") != nil || lib.playlist("other") != nil || ids(*lib.playlist("songs")) != "ab" {
 		t.Errorf("playlists = %+v, want only songs", lib.Playlists)
+	}
+}
+
+func TestLibraryInstances(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "data.json")
+	const instances, videos = 4, 10
+	var wg sync.WaitGroup
+	for i := range instances {
+		wg.Go(func() {
+			lib, err := openLibrary(path)
+			for j := range videos {
+				err = errors.Join(err, lib.addHistory(testVideo(i*videos+j)))
+			}
+			if err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	wg.Wait()
+	lib, err := openLibrary(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := len(lib.History); n != instances*videos {
+		t.Errorf("history has %d videos, want %d", n, instances*videos)
+	}
+}
+
+func BenchmarkAddHistory(b *testing.B) {
+	lib := &library{path: filepath.Join(b.TempDir(), "data.json")}
+	for i := range 10000 {
+		v := testVideo(i)
+		v.Title += " with a title of an ordinary length"
+		v.Thumbnail = "https://i.ytimg.com/vi/00000000000/hq720.jpg?sqp=-oaymwEXCNAFEJQDSFryq4qpAwkIARUAAIhCGAE="
+		lib.History = append(lib.History, v)
+	}
+	if err := lib.update(func() {}); err != nil {
+		b.Fatal(err)
+	}
+	for b.Loop() {
+		if err := lib.addHistory(testVideo(1)); err != nil {
+			b.Fatal(err)
+		}
 	}
 }
