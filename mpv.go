@@ -1,11 +1,16 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"errors"
+	"fmt"
+	"io"
 	"os"
 	"os/exec"
+	"regexp"
 	"strings"
+	"unicode"
 )
 
 // playback is an mpv process running next to the UI.
@@ -65,8 +70,46 @@ func (p *playback) stop() {
 // playInTerminal renders the video as text in the current terminal and blocks
 // until playback ends.
 func playInTerminal(cfg config, v video) error {
-	args := append(mpvCookies(cfg), "--really-quiet", "--vo=tct", "--", v.url())
+	// Messages on the terminal would mix with the video.
+	log, err := os.CreateTemp("", "ytgo-mpv-*.log")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(log.Name())
+	defer log.Close()
+
+	title := strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, v.Title)
+	fmt.Printf("Loading %s…\n", title)
+
+	args := append(mpvCookies(cfg), "--really-quiet", "--log-file="+log.Name(), "--vo=tct", "--", v.url())
 	cmd := exec.Command("mpv", args...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
-	return cmd.Run()
+	err = cmd.Run()
+	if err != nil {
+		if message := firstLogError(log); message != "" {
+			return errors.New(message)
+		}
+	}
+	return err
+}
+
+// logError matches errors in an mpv log, like "[   1.234][e][module] message".
+var logError = regexp.MustCompile(`^\[ *[\d.]+\]\[[ef]\](.+)`)
+
+func firstLogError(log io.Reader) string {
+	lines := bufio.NewReader(log)
+	for {
+		line, err := lines.ReadString('\n')
+		if m := logError.FindStringSubmatch(line); m != nil {
+			return strings.TrimSpace(m[1])
+		}
+		if err != nil {
+			return ""
+		}
+	}
 }
