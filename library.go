@@ -27,6 +27,10 @@ type library struct {
 	path   string
 	loaded fs.FileInfo // the file as last read or written, if any
 
+	// To look up videos by ID, see index. They are nil after a change.
+	watchedAt map[string]int // index into History
+	saved     map[string]int // index into WatchLater
+
 	Version int `json:"version"` // 0 in files from before there was one
 
 	History       []video    `json:"history"`
@@ -96,6 +100,7 @@ func (l *library) update(change func()) error {
 	}
 	l.loaded = nil // until saved
 	change()
+	l.watchedAt, l.saved = nil, nil
 	l.Version = libraryVersion
 	data, err := json.Marshal(l)
 	if err != nil {
@@ -410,16 +415,32 @@ func (l *library) removeTag(channelID, tag string) error {
 
 // watched returns the entry of a video in the history, or nil.
 func (l *library) watched(id string) *video {
-	for i := range l.History {
-		if l.History[i].ID == id {
-			return &l.History[i]
-		}
+	if l.watchedAt == nil {
+		l.watchedAt = index(l.History)
+	}
+	if i, ok := l.watchedAt[id]; ok {
+		return &l.History[i]
 	}
 	return nil
 }
 
 func (l *library) isSaved(id string) bool {
-	return slices.ContainsFunc(l.WatchLater, func(v video) bool { return v.ID == id })
+	if l.saved == nil {
+		l.saved = index(l.WatchLater)
+	}
+	_, ok := l.saved[id]
+	return ok
+}
+
+// index returns where in videos each ID comes first.
+func index(videos []video) map[string]int {
+	at := make(map[string]int, len(videos))
+	for i, v := range videos {
+		if _, ok := at[v.ID]; !ok {
+			at[v.ID] = i
+		}
+	}
+	return at
 }
 
 // without returns a copy of videos that lacks the one with the given ID.

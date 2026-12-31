@@ -176,10 +176,10 @@ func fakeYouTube(w http.ResponseWriter, r *http.Request) {
 // ui drives an app without its event loop.
 type ui struct {
 	*app
-	t *testing.T
+	t testing.TB
 }
 
-func newUI(t *testing.T, width, height int) *ui {
+func newUI(t testing.TB, width, height int) *ui {
 	t.Helper()
 	dir := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", dir)

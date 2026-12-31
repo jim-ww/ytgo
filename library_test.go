@@ -233,3 +233,38 @@ func TestLibraryDates(t *testing.T) {
 		t.Errorf("history has the time %v of a playlist", got)
 	}
 }
+
+func TestLookupAfterChanges(t *testing.T) {
+	lib, err := openLibrary(filepath.Join(t.TempDir(), "data.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, b := testVideo(1), testVideo(2)
+	check := func(step string, watchedA, watchedB, savedA bool) {
+		t.Helper()
+		gotA, gotB := lib.watched(a.ID), lib.watched(b.ID)
+		if (gotA != nil) != watchedA || (gotB != nil) != watchedB || lib.isSaved(a.ID) != savedA {
+			t.Errorf("%s: watched %v and %v, saved %t", step, gotA, gotB, lib.isSaved(a.ID))
+		}
+		if gotA != nil && gotA.ID != a.ID || gotB != nil && gotB.ID != b.ID {
+			t.Errorf("%s: found the wrong video", step)
+		}
+	}
+	check("empty", false, false, false)
+	do := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	do(lib.addHistory(a))
+	check("a watched", true, false, false)
+	do(lib.addHistory(b))
+	check("b watched", true, true, false)
+	do(lib.setWatchLater(a, true))
+	check("a saved", true, true, true)
+	do(lib.removeHistory(b.ID))
+	check("b removed", true, false, true)
+	do(lib.setWatchLater(a, false))
+	check("a no longer saved", true, false, false)
+}
