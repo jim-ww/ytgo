@@ -119,13 +119,17 @@ func (a *app) toggleWatchLater() {
 	a.refreshLibrary()
 }
 
-// remove takes the targets out of the history or the open playlist. In one of
-// YouTube, that only hides them.
+// remove takes the targets out of the history, the queue or the open playlist. In
+// one of YouTube, that only hides them.
 func (a *app) remove() {
 	videos := a.targets()
 	switch a.tab {
 	case a.online:
 		a.hideOnline(videos)
+	case a.queue:
+		if len(videos) > 0 {
+			a.removeFromQueue(videos)
+		}
 	case a.history:
 		if a.report(a.library.removeHistory(videos...)) {
 			a.tab.marked = nil

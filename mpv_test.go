@@ -20,9 +20,9 @@ func TestWatch(t *testing.T) {
 {"request_id":3,"error":"success","data":42.7}
 {"request_id":3,"error":"success","data":42.9}
 {"event":"property-change","id":1,"name":"pause","data":true}
-{"event":"property-change","id":2,"name":"playlist-pos","data":-1}
-{"event":"property-change","id":2,"name":"playlist-pos","data":0}
-{"event":"property-change","id":2,"name":"playlist-pos","data":1}
+{"event":"property-change","id":2,"name":"path","data":null}
+{"event":"property-change","id":2,"name":"path","data":"one"}
+{"event":"property-change","id":2,"name":"path","data":"two"}
 {"request_id":3,"error":"success","data":43.7}
 {"request_id":1,"error":"success","data":"two"}
 {"request_id":3,"error":"success","data":3}
@@ -31,14 +31,14 @@ func TestWatch(t *testing.T) {
 	}()
 	var got []progress
 	var errors string
-	rec := &recorder{cache: &videoCache{}, conn: ours, videos: []video{testVideo(1), testVideo(2)}}
-	watch(ours, []string{"one", "two"}, rec, func(p progress) { got = append(got, p) }, func(s string) { errors += s })
+	rec := &recorder{cache: &videoCache{}, conn: ours}
+	watch(ours, progress{id: "one"}, rec, func(p progress) { got = append(got, p) }, func(s string) { errors += s })
 	want := []progress{
-		{duration: 100},
-		{duration: 100, started: true, position: 42},
-		{duration: 100, started: true, position: 42, paused: true},
-		{index: 1, paused: true}, // not at 43 yet, that is still the first one
-		{index: 1, paused: true, started: true, position: 3},
+		{id: "one", duration: 100},
+		{id: "one", duration: 100, started: true, position: 42},
+		{id: "one", duration: 100, started: true, position: 42, paused: true},
+		{id: "two", paused: true}, // not at 43 yet, that is still the first one
+		{id: "two", paused: true, started: true, position: 3},
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("got %+v, want %+v", got, want)
@@ -79,7 +79,7 @@ func TestMPVArgs(t *testing.T) {
 			"--ytdl-format=bestaudio[acodec=opus]/bestaudio/best", "--{", "--force-media-title=" + a.Title, "/v/1.mkv", "--}", b.url()}},
 	}
 	for _, tt := range tests {
-		if got := mpvArgs(tt.cfg, []video{a, b}, tt.sources, tt.audioOnly); !slices.Equal(got, tt.want) {
+		if got := mpvArgs(tt.cfg, []video{a, b}, tt.sources, 0, tt.audioOnly); !slices.Equal(got, tt.want) {
 			t.Errorf("%+v: got %q, want %q", tt.cfg, got, tt.want)
 		}
 	}

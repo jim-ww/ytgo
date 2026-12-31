@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -13,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -30,6 +32,9 @@ const fakeMPVLog = "YTGO_FAKE_MPV_LOG"
 // fakeMPVPosition is where the fake mpv is in the video.
 const fakeMPVPosition = "YTGO_FAKE_MPV_POSITION"
 
+// fakeMPVStays is set for the fake mpv not to skip to the next video, nor to fail.
+const fakeMPVStays = "YTGO_FAKE_MPV_STAYS"
+
 func TestMain(m *testing.M) {
 	if path := os.Getenv(fakeMPVLog); path != "" {
 		os.Exit(fakeMPV(path, os.Args[1:]))
@@ -46,53 +51,95 @@ func fakeMPV(log string, args []string) int {
 		fmt.Println(err)
 		return 1
 	}
-	if strings.HasSuffix(args[len(args)-1], failingVideo) {
+	if strings.HasSuffix(args[len(args)-1], failingVideo) && os.Getenv(fakeMPVStays) == "" {
 		fmt.Println("cannot play this")
 		return 2
 	}
-	return fakePlayback(slices.DeleteFunc(args, func(arg string) bool { return strings.HasPrefix(arg, "--") }))
+	return fakePlayback(args)
 }
 
 // fakePlayback pretends to be 42 seconds into a video of 100 until told to
-// quit. With several videos, it soon skips to the second one.
-func fakePlayback(sources []string) int {
-	path, position := sources[0], cmp.Or(os.Getenv(fakeMPVPosition), "42.7")
-	paused := false
+// quit. With several videos, it soon skips to the next one, once.
+func fakePlayback(args []string) int {
+	position := cmp.Or(os.Getenv(fakeMPVPosition), "42.7")
+	paused, skipped, at := false, false, 0
+	var sources []string
+	for _, arg := range args {
+		if start, ok := strings.CutPrefix(arg, "--playlist-start="); ok {
+			at, _ = strconv.Atoi(start)
+		}
+		if !strings.HasPrefix(arg, "--") {
+			sources = append(sources, arg)
+		}
+	}
 	conn := os.NewFile(3, "ipc")
 	os.NewFile(4, "other end").Close() // to exit along with the test
+	goTo := func(i int) {
+		at = i
+		fmt.Fprintf(conn, `{"event":"property-change","id":2,"name":"path","data":%q}`+"\n", sources[at])
+	}
 	for lines := bufio.NewScanner(conn); lines.Scan(); {
 		var req struct {
-			Command []any
+			Command any
 			ID      int `json:"request_id"`
 		}
 		if err := json.Unmarshal(lines.Bytes(), &req); err != nil {
 			return 1
 		}
-		switch fmt.Sprintf("%v", req.Command) {
-		case "[quit]":
+		if named, ok := req.Command.(map[string]any); ok { // loadfile
+			sources = append(sources, named["url"].(string))
+		}
+		list, _ := req.Command.([]any)
+		number := func(i int) int { return int(list[i].(float64)) }
+		command := fmt.Sprintf("%v", list)
+		switch {
+		case command == "[quit]":
 			return 0
-		case "[cycle pause]":
+		case command == "[cycle pause]":
 			paused = !paused
 			fmt.Fprintf(conn, `{"event":"property-change","id":1,"name":"pause","data":%t}`+"\n", paused)
-		case "[seek 10]":
+		case command == "[seek 10]":
 			position = "52.7"
-		case "[add volume -5]":
+		case command == "[add volume -5]":
 			fmt.Fprintln(conn, `{"event":"property-change","id":3,"name":"volume","data":95}`)
-		case "[get_property path]":
-			fmt.Fprintf(conn, `{"request_id":%d,"error":"success","data":%q}`+"\n", req.ID, path)
-		case "[get_property demuxer-cache-state]":
+		case strings.HasPrefix(command, "[playlist-move"):
+			from, to := number(1), number(2)
+			current, source := sources[at], sources[from]
+			sources = slices.Insert(sources, to, source)
+			if to < from {
+				from++
+			}
+			sources = slices.Delete(sources, from, from+1)
+			at = slices.Index(sources, current)
+		case strings.HasPrefix(command, "[playlist-remove"):
+			i := number(1)
+			sources = slices.Delete(sources, i, i+1)
+			if i == at {
+				if at == len(sources) {
+					return 0
+				}
+				goTo(at)
+			} else if i < at {
+				at--
+			}
+		case strings.HasPrefix(command, "[playlist-play-index"):
+			goTo(number(1))
+		case command == "[get_property path]":
+			fmt.Fprintf(conn, `{"request_id":%d,"error":"success","data":%q}`+"\n", req.ID, sources[at])
+		case command == "[get_property demuxer-cache-state]":
 			fmt.Fprintf(conn, `{"request_id":%d,"error":"success","data":{"eof-cached":true,"cache-end":100,"seekable-ranges":[{"start":0,"end":100}]}}`+"\n", req.ID)
-		case "[get_property duration]":
+		case command == "[get_property duration]":
 			fmt.Fprintf(conn, `{"request_id":%d,"error":"success","data":100.5}`+"\n", req.ID)
-		case "[get_property time-pos]":
+		case command == "[get_property time-pos]":
 			fmt.Fprintf(conn, `{"request_id":%d,"error":"success","data":%s}`+"\n", req.ID, position)
-			if len(sources) > 1 {
-				path = sources[1]
-				fmt.Fprintln(conn, `{"event":"property-change","id":2,"name":"playlist-pos","data":1}`)
+			if at+1 < len(sources) && !skipped && os.Getenv(fakeMPVStays) == "" {
+				skipped = true
+				goTo(at + 1)
 			}
 		default:
 			fmt.Fprintf(conn, `{"request_id":%d,"error":"success"}`+"\n", req.ID)
 		}
+		os.WriteFile(os.Getenv(fakeMPVLog)+".queue", []byte(strings.Join(sources, " ")), 0o600)
 	}
 	return 0
 }
@@ -372,7 +419,7 @@ func TestUISearchKinds(t *testing.T) {
 		t.Error("a playlist was used as a video")
 	}
 	u.press("j", "enter")
-	u.expect("5 Title of PL0000000001", "Video number 1", "enter play")
+	u.expect("6 Title of PL0000000001", "Video number 1", "enter play")
 	u.press("esc")
 	u.expect("▌ Playlist number 1")
 
@@ -382,7 +429,7 @@ func TestUISearchKinds(t *testing.T) {
 	u.expect("Subscribed to Found channel 0", "@found0 (subscribed)")
 	u.click(5, listTop+itemHeight)
 	u.click(5, listTop+itemHeight)
-	u.expect("5 Found channel 1", "Video number 1")
+	u.expect("6 Found channel 1", "Video number 1")
 	u.press("esc", "y")
 	u.expect("Copied https://www.youtube.com/channel/UC0000000000000000000001")
 
@@ -473,24 +520,24 @@ func TestUIVideoLink(t *testing.T) {
 func TestUIPlaylistLink(t *testing.T) {
 	u := newUI(t, 120, 20)
 	u.press("/", "https://www.youtube.com/watch?v="+testVideo(3).ID+"&list=PL0123456789", "enter")
-	u.expect("5 Title of PL0123456789", "▌ Video number 3", "3/20", "esc back")
+	u.expect("6 Title of PL0123456789", "▌ Video number 3", "3/20", "esc back")
 	u.press("G")
 	u.expect("20/25") // loads the next page
 	u.press("c")
-	u.expect("5 Title of PL0123456789", "6 Channel 0")
+	u.expect("6 Title of PL0123456789", "7 Channel 0")
 	u.press("esc")
 	u.expect("20/25")
 
 	// The channel leads back to the search if the playlist is closed since.
-	u.press("c", "5", "esc")
+	u.press("c", "6", "esc")
 	u.refuse("Title of")
-	u.press("5", "esc")
+	u.press("6", "esc")
 	if u.tab != u.search {
 		t.Errorf("back in %q, want the search", u.tab.name)
 	}
 
 	u.press("/", "ctrl+u", "youtube.com/playlist?list=PL9876543210", "enter")
-	u.expect("5 Title of PL9876543210", "1/20")
+	u.expect("6 Title of PL9876543210", "1/20")
 }
 
 func TestUIPlaylists(t *testing.T) {
@@ -591,10 +638,10 @@ func TestUIPlaylistChannel(t *testing.T) {
 	u.click(5, listTop+1)
 	u.expect("3 Playlists: Watch later")
 	u.press("c")
-	u.expect("5 Channel 1", "esc back")
+	u.expect("6 Channel 1", "esc back")
 	u.press("esc")
 	u.expect("▌ Video number 1", "3 Playlists: Watch later")
-	u.press("c", "3", "esc", "5", "esc")
+	u.press("c", "3", "esc", "6", "esc")
 	u.expect("▌ Watch later", "+ New playlist")
 }
 
@@ -848,8 +895,8 @@ func TestUISwitchMode(t *testing.T) {
 	}
 	<-first.done
 	u.press("j", "j", "j", "enter")
-	u.waitFor(started)
-	u.expect("Playing audio 0:42 / 1:40: Video number 4")
+	u.waitFor(func() bool { return u.player.video.ID == testVideo(4).ID && started() })
+	u.expect("Playing audio 0:42 / 1:40 · 2 of 2: Video number 4")
 	if again, err := openLibrary(u.cfg.DataPath); err != nil || !again.AudioOnly {
 		t.Errorf("the mode is not remembered, %v", err)
 	}
@@ -900,9 +947,9 @@ func TestUIPlayAll(t *testing.T) {
 	log := installFakeMPV(t)
 	u := newUI(t, 100, 20)
 	u.press("/", "x", "enter", "G", "k", "k", "a", "P")
-	u.expect("Starting audio 1 of 8: Video number 18")
-	u.waitFor(func() bool { return u.player.progress.index == 1 && u.player.progress.started })
-	u.expect("Playing audio 2 of 8 0:42 / 1:40: Video number 19", "▶ 0:42 ")
+	u.expect("Starting audio · 18 of 25: Video number 18")
+	u.waitFor(func() bool { return u.player.progress.id == testVideo(19).ID && u.player.progress.started })
+	u.expect("Playing audio 0:42 / 1:40 · 19 of 25: Video number 19", "▶ 0:42 ")
 	u.press("x")
 	u.waitFor(func() bool { return u.player == nil })
 	if got, want := ids(u.library.History), testVideo(19).ID+testVideo(18).ID; got != want {
@@ -915,6 +962,201 @@ func TestUIPlayAll(t *testing.T) {
 	want := strings.Join([]string{"--{", "--start=42", testVideo(19).url(), "--}", "--{", "--start=42", testVideo(18).url(), "--}"}, "\n")
 	if err != nil || !strings.HasSuffix(string(args), want) {
 		t.Errorf("mpv was called with %q, %v, want %q at the end", args, err, want)
+	}
+	u.press("x")
+	u.waitFor(func() bool { return u.player == nil })
+}
+
+func numbers(videos []video) string {
+	var got []string
+	for _, v := range videos {
+		got = append(got, strings.TrimLeft(v.ID, "0"))
+	}
+	return strings.Join(got, " ")
+}
+
+func TestUIQueue(t *testing.T) {
+	log := installFakeMPV(t)
+	t.Setenv(fakeMPVStays, "1")
+	u := newUI(t, 160, 24)
+	// The queue has to be the same here, on the disk, and in mpv.
+	check := func(want string) {
+		t.Helper()
+		if got := numbers(u.queue.all); got != want {
+			t.Fatalf("queue is %s, want %s", got, want)
+		}
+		again := newApp(u.cfg, u.library)
+		if got := numbers(again.queue.all); got != want || again.queued != u.queued {
+			t.Fatalf("saved queue is %s at %s, want %s at %s", got, again.queued, want, u.queued)
+		}
+		if u.player == nil {
+			return
+		}
+		var urls []string
+		for _, v := range u.queue.all {
+			urls = append(urls, v.url())
+		}
+		var got []byte
+		for range 200 {
+			if got, _ = os.ReadFile(log + ".queue"); string(got) == strings.Join(urls, " ") {
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		t.Fatalf("mpv has %s, want %s", got, want)
+	}
+	playing := func(i int) {
+		t.Helper()
+		u.waitFor(func() bool {
+			return u.player != nil && u.player.video.ID == testVideo(i).ID && u.player.progress.started
+		})
+	}
+
+	// Arranged before playing.
+	u.press("/", "x", "enter", "m", "m", "m", "e")
+	u.expect("Added 3 videos to the queue", "Mode: video · 3 in the queue")
+	u.press("g", "e")
+	u.expect("Already in the queue")
+	u.press("5", "g", "J")
+	u.expect("▌ Video number 1", "J K move", "D clear")
+	check("2 1 3")
+	u.press("g", "enter")
+	playing(2)
+	u.expect("Now playing", "1 of 3: Video number 2")
+	check("2 1 3")
+
+	// And while playing.
+	u.press("1", "G", "g", "j", "j", "j", "e", "j", "e")
+	check("2 1 3 4 5")
+	u.press("5", "G", "K", "K")
+	check("2 1 5 3 4")
+	u.press("d")
+	u.expect("Removed from the queue, press u to undo")
+	check("2 1 3 4")
+	u.press("u")
+	check("2 1 5 3 4")
+	u.press("1", "g", "j", "j", "j", "j", "j", "enter") // comes next, at once
+	playing(6)
+	check("2 6 1 5 3 4")
+	u.press("5", "G", "enter")
+	playing(4)
+	check("2 6 1 5 3 4")
+	u.press("a")
+	playing(4)
+	u.expect("Playing audio 0:42 / 1:40 · 6 of 6")
+	check("2 6 1 5 3 4")
+	u.press("g", "enter")
+	playing(2)
+	u.press("g", "d") // the current one
+	playing(6)
+	check("6 1 5 3 4")
+	u.press("D")
+	u.expect("Cleared the queue")
+	check("6")
+	u.press("u")
+	check("6 1 5 3 4")
+
+	// Replacing it can be undone too.
+	u.press("1", "g", "m", "m", "P")
+	playing(1)
+	u.expect("Replaced the queue, press u to undo")
+	check("1 2")
+	u.press("u")
+	playing(6)
+	check("6 1 5 3 4")
+
+	// The one after stopping starts over, with what was still to come.
+	u.press("x")
+	u.waitFor(func() bool { return u.player == nil })
+	u.press("1", "G", "g", "j", "j", "j", "j", "j", "j", "enter")
+	playing(7)
+	check("7 1 5 3 4")
+	u.press("x")
+	u.waitFor(func() bool { return u.player == nil })
+}
+
+func TestUIQueuePlaylists(t *testing.T) {
+	installFakeMPV(t)
+	t.Setenv(fakeMPVStays, "1")
+	u := newUI(t, 160, 24)
+	u.press("/", "youtube.com/playlist?list=PL0000000001", "enter", "j", "d", "P")
+	u.waitFor(func() bool { return u.player != nil && u.player.progress.started })
+	u.expect("2 of 24: Video number 3") // with the pages not loaded before
+	u.press("x")
+	u.waitFor(func() bool { return u.player == nil })
+
+	u.press("5", "D")
+	u.expect("Nothing is queued", "Mode: video")
+	if err := u.library.addToPlaylist("Mix", testVideo(1), testVideo(2)); err != nil {
+		t.Fatal(err)
+	}
+	u.refreshLibrary()
+	u.press("3", "j", "e")
+	u.expect("Added 2 videos to the queue")
+	u.press("1", "/", "ctrl+u", "ctrl+t", "x", "enter", "e")
+	u.waitFor(func() bool { return len(u.queue.all) > 2 })
+	u.expect("Added 23 videos to the queue")
+}
+
+// TestRealMPV checks that mpv understands the commands. It only runs with
+// YTGO_LIVE=1.
+func TestRealMPV(t *testing.T) {
+	if os.Getenv("YTGO_LIVE") == "" {
+		t.Skip("YTGO_LIVE is not set")
+	}
+	home := t.TempDir()
+	t.Setenv("MPV_HOME", home)
+	if err := os.WriteFile(filepath.Join(home, "mpv.conf"), []byte("ao=null\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	u := newUI(t, 160, 24)
+	u.cfg.VideoCacheMB = 100
+	u.videos = newVideoCache(u.cfg)
+	const seconds, rate = 60, 8000
+	wav := []byte("RIFF\x00\x00\x00\x00WAVEfmt \x10\x00\x00\x00\x01\x00\x01\x00\x40\x1f\x00\x00\x40\x1f\x00\x00\x01\x00\x08\x00data\x00\x53\x07\x00")
+	wav = append(wav, bytes.Repeat([]byte{128}, seconds*rate)...)
+	for i := range 6 {
+		if err := writeFile(u.videos.path(testVideo(i).ID, true), wav); err != nil {
+			t.Fatal(err)
+		}
+	}
+	playing := func(i int) {
+		t.Helper()
+		u.waitFor(func() bool {
+			return u.player != nil && u.player.video.ID == testVideo(i).ID && u.player.progress.started
+		})
+	}
+	u.press("/", "x", "enter", "a", "m", "m", "m", "P")
+	playing(1)
+	if err := u.library.addHistory(testVideo(4)); err != nil {
+		t.Fatal(err)
+	}
+	if err := u.library.setPosition(testVideo(4).ID, 30); err != nil {
+		t.Fatal(err)
+	}
+	u.press("e")
+	u.press("5", "G", "K", "K") // 1 4 2 3
+	u.press("j", "J")           // 1 4 3 2
+	if got := numbers(u.queue.all); got != "1 4 3 2" {
+		t.Fatalf("queue is %s", got)
+	}
+	u.press(">")
+	playing(4)
+	if at := u.player.progress.position; at < 30 {
+		t.Errorf("starts at %d, want 30", at)
+	}
+	u.press(">")
+	playing(3)
+	u.press(">")
+	playing(2)
+	u.press("g", "enter")
+	playing(1)
+	u.press("g", "d")
+	playing(4)
+	u.press("1", "G", "g", "j", "j", "j", "j", "enter")
+	playing(5)
+	if got := numbers(u.queue.all); got != "4 5 3 2" {
+		t.Errorf("queue is %s", got)
 	}
 	u.press("x")
 	u.waitFor(func() bool { return u.player == nil })

@@ -10,6 +10,9 @@ import (
 	"syscall"
 )
 
+// maxQueue limits how many videos the queue takes.
+const maxQueue = 5000
+
 // connectMPV makes cmd start mpv with a connection for commands. The returned
 // function has to be called once it has started, or failed to.
 func connectMPV(cmd *exec.Cmd) (net.Conn, func(), error) {

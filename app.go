@@ -34,6 +34,7 @@ type app struct {
 	playlists     *list // of the playlists themselves, see showPlaylists
 	playlist      *list // named like the playlist it shows, or "" if none is open
 	history       *list
+	queue         *list   // what is or was playing, and what comes next
 	online        *list   // the open playlist of YouTube, whose name is "" if there is none
 	channel       *list   // nil unless a channel is open
 	opened        channel // the one shown in channel
@@ -60,6 +61,7 @@ type app struct {
 	undo     func() // brings back what was removed last, if anything
 
 	player  *playback // nil if nothing is playing
+	queued  string    // ID of the video of the queue that is playing, or was last
 	preview preview
 
 	tabEnds   []int // columns, as drawn last
@@ -77,6 +79,7 @@ func newApp(cfg config, lib *library) *app {
 		playlists:     &list{name: "Playlists"},
 		playlist:      &list{},
 		online:        &list{},
+		queue:         &list{name: "Queue", empty: "Nothing is queued, press e on a video to add it, or P to play a whole list"},
 		subscriptions: &list{},
 		hideWatched:   cfg.HideWatched,
 		history:       &list{name: "History", empty: "Videos you play show up here"},
@@ -86,6 +89,7 @@ func newApp(cfg config, lib *library) *app {
 	a.videos = newVideoCache(cfg)
 	a.tab = a.search
 	a.refreshLibrary()
+	a.loadQueue()
 	cached := loadFeedCache(cfg.DataPath)
 	a.feedChecks = cached.Checks
 	a.showFeed(cached.Videos)
@@ -404,7 +408,7 @@ func (a *app) click(x, y int, when time.Time) {
 		case v.kind != kindVideo:
 			a.openFound(v)
 		default:
-			a.play([]video{v})
+			a.playNow(v)
 		}
 	}
 }
@@ -422,7 +426,7 @@ func (a *app) tabs() []*list {
 	if a.playlist.name != "" {
 		playlists = a.playlist
 	}
-	tabs := []*list{a.search, a.subscriptions, playlists, a.history}
+	tabs := []*list{a.search, a.subscriptions, playlists, a.history, a.queue}
 	if a.online.name != "" {
 		tabs = append(tabs, a.online)
 	}

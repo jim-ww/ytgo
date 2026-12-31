@@ -112,10 +112,9 @@ func pruneDir(dir string, limit int64, check func(fs.FileInfo) (ours, expired bo
 type recorder struct {
 	cache     *videoCache
 	conn      io.Writer
-	videos    []video
 	audioOnly bool
 
-	video  video   // the one being recorded
+	id     string  // of the video being recorded
 	part   string  // the file being written, or ""
 	ending bool    // asked mpv to complete it
 	end    float64 // up to which mpv has loaded without a gap, in seconds
@@ -137,22 +136,22 @@ func (s *cacheState) UnmarshalJSON(data []byte) error {
 	return json.Unmarshal(data, &raw)
 }
 
-// start records the video at index, unless it is already there or does not play from the start.
-func (r *recorder) start(index, position int) {
-	v := r.videos[index]
+// start records a video, unless it is already there or does not play from the
+// start.
+func (r *recorder) start(id string, position int) {
 	const beginning = 5 // seconds
-	if r.cache.limit == 0 || position > beginning || r.cache.find(v.ID, r.audioOnly) != "" {
+	if r.cache.limit == 0 || position > beginning || r.cache.find(id, r.audioOnly) != "" {
 		return
 	}
 	if os.MkdirAll(r.cache.dir, 0o755) != nil {
 		return
 	}
-	f, err := os.CreateTemp(r.cache.dir, v.ID+".*"+partSuffix)
+	f, err := os.CreateTemp(r.cache.dir, id+".*"+partSuffix)
 	if err != nil {
 		return
 	}
 	f.Close()
-	r.video, r.part, r.end, r.ending = v, f.Name(), 0, false
+	r.id, r.part, r.end, r.ending = id, f.Name(), 0, false
 	// It continues with everything mpv loads from now on.
 	mpvCommand(r.conn, 0, "dump-cache", 0, "no", r.part)
 }
@@ -202,7 +201,7 @@ func (r *recorder) finish() {
 	r.part = ""
 	go func() {
 		// With some codecs, mpv writes files that lack the video.
-		if playable(part, r.audioOnly) && os.Rename(part, r.cache.path(r.video.ID, r.audioOnly)) == nil {
+		if playable(part, r.audioOnly) && os.Rename(part, r.cache.path(r.id, r.audioOnly)) == nil {
 			r.cache.prune()
 		} else {
 			os.Remove(part)

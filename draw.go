@@ -199,9 +199,16 @@ func (a *app) drawList(lay layout) {
 
 	l.scroll(lay.rows)
 	end := min(l.offset+lay.rows, len(l.visible))
+	played := 0
+	if l == a.queue {
+		played = a.played()
+	}
 	for i, v := range l.visible[l.offset:end] {
 		y := listTop + i*itemHeight
 		title := styleText
+		if l == a.queue && indexOf(l.all[:played], v.ID) >= 0 && v.ID != a.queued {
+			title = styleDim
+		}
 		if l.offset+i == l.selected {
 			title = styleSelected
 			a.screen.PutStrStyled(0, y, "▌", styleAccent)
@@ -217,6 +224,13 @@ func (a *app) drawList(lay layout) {
 			continue
 		}
 		x = 2
+		if l == a.queue && v.ID == a.queued {
+			state := "Played last "
+			if a.player != nil {
+				state = "Now playing "
+			}
+			x = a.print(x, y+1, lay.listWidth-x, state, styleSelected)
+		}
 		if a.library.isSaved(v.ID) {
 			x = a.print(x, y+1, lay.listWidth-x, "★ ", styleSaved)
 		}
@@ -322,19 +336,22 @@ func (a *app) drawStatus(lay layout) {
 func (a *app) drawPlayer(lay layout) {
 	y := lay.height - 3
 	if p := a.player; p != nil {
-		x := a.print(1, y, lay.width-2, p.describe()+": ", styleAccent)
-		a.print(x, y, lay.width-1-x, p.current().Title, styleAccent)
+		x := a.print(1, y, lay.width-2, a.describe(p)+": ", styleAccent)
+		a.print(x, y, lay.width-1-x, p.video.Title, styleAccent)
 		return
 	}
 	mode := "Mode: video"
 	if a.library.AudioOnly {
 		mode = "Mode: audio only"
 	}
+	if n := len(a.queue.all) - a.played(); n > 0 {
+		mode += fmt.Sprintf(" · %d in the queue", n)
+	}
 	a.print(1, y, lay.width-2, mode, styleDim)
 }
 
 // describe returns what p is doing, like "Playing audio 1:02 / 3:45".
-func (p *playback) describe() string {
+func (a *app) describe(p *playback) string {
 	now := p.progress
 	s := "Playing"
 	switch {
@@ -346,9 +363,6 @@ func (p *playback) describe() string {
 	if p.audioOnly {
 		s += " audio"
 	}
-	if n := len(p.videos); n > 1 {
-		s += fmt.Sprintf(" %d of %d", p.progress.index+1, n)
-	}
 	if now.started {
 		s += " " + cmp.Or(formatDuration(int64(now.position)), "0:00")
 	}
@@ -357,6 +371,9 @@ func (p *playback) describe() string {
 	}
 	if now.volume != 0 {
 		s += fmt.Sprintf(" (volume %d%%)", 100+now.volume)
+	}
+	if n := len(a.queue.all); n > 1 {
+		s += fmt.Sprintf(" · %d of %d", a.played(), n)
 	}
 	return s
 }

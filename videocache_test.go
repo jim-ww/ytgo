@@ -35,8 +35,8 @@ func TestRecorder(t *testing.T) {
 	for _, tt := range tests {
 		cache := &videoCache{dir: filepath.Join(t.TempDir(), "videos"), limit: 1000}
 		var sent strings.Builder
-		r := &recorder{cache: cache, conn: &sent, videos: []video{v}}
-		r.start(0, tt.position)
+		r := &recorder{cache: cache, conn: &sent}
+		r.start(v.ID, tt.position)
 		if r.part != "" {
 			if err := os.Truncate(r.part, tt.size); err != nil {
 				t.Fatal(err)
@@ -61,8 +61,8 @@ func TestRecorder(t *testing.T) {
 			t.Errorf("%s: kept %v, want %v, files %v, sent %s", tt.name, kept, tt.kept, entries, sent.String())
 		}
 	}
-	off := &recorder{cache: &videoCache{dir: t.TempDir()}, conn: io.Discard, videos: []video{v}}
-	if off.start(0, 0); off.part != "" {
+	off := &recorder{cache: &videoCache{dir: t.TempDir()}, conn: io.Discard}
+	if off.start(v.ID, 0); off.part != "" {
 		t.Error("records with the cache disabled")
 	}
 }

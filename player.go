@@ -1,74 +1,38 @@
 package main
 
-import "slices"
-
-// maxQueue limits how many videos to hand to mpv at once.
-const maxQueue = 500
-
-// playFrom plays the selected video and those below it.
-func (a *app) playFrom() {
-	if len(a.tab.visible) > 0 {
-		videos := a.tab.visible[a.tab.selected:]
-		a.play(slices.Clone(videos[:min(len(videos), maxQueue)]))
-	}
-}
-
-// play plays videos one after another, instead of what is playing.
-func (a *app) play(videos []video) {
-	for i := range videos {
-		videos[i].Position = 0
-		if watched := a.library.watched(videos[i].ID); watched != nil && a.cfg.Resume {
-			videos[i].Position = watched.Position
-		}
-	}
-	a.playWith(a.cfg, videos)
-}
-
-// playInQuality plays v in at most the given height, whatever the config says.
-// If v is playing already, this takes over from there.
-func (a *app) playInQuality(v video, height int) {
-	cfg := a.cfg
-	cfg.MaxHeight = height
-	// A saved copy may have another quality, and this one is not to replace it.
-	cfg.VideoCacheMB = 0
-	a.setAudioOnly(false)
-	if p := a.player; p != nil && !p.stopped && p.current().ID == v.ID {
-		a.playWith(cfg, p.rest())
-		return
-	}
-	a.playWith(cfg, []video{v})
-}
-
 func (a *app) setAudioOnly(on bool) {
 	if a.library.AudioOnly != on {
 		a.report(a.library.update(func() { a.library.AudioOnly = on }))
 	}
 }
 
-// toggleAudioOnly switches between playing videos and only their audio, also for
-// what is playing.
-func (a *app) toggleAudioOnly() {
-	a.setAudioOnly(!a.library.AudioOnly)
-	if p := a.player; p != nil && !p.stopped {
-		a.playWith(a.cfg, p.rest())
+// startQueue makes videos the queue and plays it from the given index on,
+// instead of what is playing. If that is the same video, it continues there.
+func (a *app) startQueue(cfg config, videos []video, start int) {
+	current := videos[start].ID
+	loaded := make([]video, len(videos))
+	for i, v := range videos {
+		loaded[i] = a.withPosition(v)
 	}
-}
-
-// playWith plays videos from their positions.
-func (a *app) playWith(cfg config, videos []video) {
+	if p := a.live(); p != nil && p.video.ID == current && p.progress.started {
+		loaded[start].Position = p.progress.position
+	}
 	cfg.Resume = true // the positions are those wanted
 	a.replacePlayer()
-	if !a.report(a.library.addHistory(videos[0])) {
+	a.queued = current
+	a.setQueue(videos)
+	a.queue.selectID(current)
+	if !a.report(a.library.addHistory(videos[start])) {
 		return
 	}
 	a.refreshLibrary()
 
 	if cfg.TerminalVideo && !a.library.AudioOnly {
-		a.playInTerminal(cfg, videos)
+		a.playInTerminal(cfg, loaded, start)
 		return
 	}
 	var p *playback
-	p, err := startPlayback(cfg, videos, a.library.AudioOnly, func(now progress) {
+	p, err := startPlayback(cfg, loaded, start, a.library.AudioOnly, func(now progress) {
 		a.post(func() { a.progressed(p, now) })
 	})
 	if !a.report(err) {
@@ -90,12 +54,12 @@ func (a *app) replacePlayer() {
 	}
 }
 
-func (a *app) playInTerminal(cfg config, videos []video) {
+func (a *app) playInTerminal(cfg config, videos []video, start int) {
 	if !a.report(a.screen.Suspend()) {
 		return
 	}
 	var seen []progress // to catch up with, as nothing else runs until then
-	p, err := startInTerminal(cfg, videos, func(now progress) { seen = append(seen, now) })
+	p, err := startInTerminal(cfg, videos, start, func(now progress) { seen = append(seen, now) })
 	if err == nil {
 		err = p.wait()
 	}
@@ -115,17 +79,25 @@ func (a *app) playInTerminal(cfg config, videos []video) {
 	a.playbackEnded(p, err)
 }
 
-// progressed notes the progress of p, and what it plays next in the history.
+// progressed notes the progress of p, and what it plays next in the queue and the
+// history.
 func (a *app) progressed(p *playback, now progress) {
 	if p != a.player {
 		return // replaced
 	}
-	next := now.index != p.progress.index
-	if next {
-		a.savePosition(p)
+	i := indexOf(a.queue.all, now.id)
+	if now.id == p.progress.id || i < 0 {
+		p.progress = now
+		return
 	}
-	p.progress = now
-	if next && a.report(a.library.addHistory(p.current())) {
+	a.savePosition(p)
+	p.progress, p.video = now, a.queue.all[i]
+	if v, ok := a.queue.current(); ok && v.ID == a.queued {
+		a.queue.selectID(now.id) // follow it
+	}
+	a.queued = now.id
+	a.saveQueue()
+	if a.report(a.library.addHistory(p.video)) {
 		a.refreshLibrary()
 	}
 }
@@ -140,27 +112,17 @@ func (a *app) playbackEnded(p *playback, err error) {
 		a.status = "mpv: " + err.Error()
 		if p.saved() {
 			a.status = "The saved copy did not play, try again to stream it"
-			a.report(a.videos.remove(p.current().ID))
+			a.report(a.videos.remove(p.video.ID))
 		}
 	}
 }
 
-// rest returns the videos that p has not played yet. The first one is that it is
-// playing, to be continued from there.
-func (p *playback) rest() []video {
-	videos := slices.Clone(p.videos[min(p.progress.index, len(p.videos)-1):])
-	if p.progress.started {
-		videos[0].Position = p.progress.position
-	}
-	return videos
-}
-
 // savePosition remembers where to resume the video of p.
 func (a *app) savePosition(p *playback) {
-	if !p.progress.started || p.progress.duration == 0 {
+	if !p.progress.started || p.progress.id != p.video.ID || p.progress.duration == 0 {
 		return
 	}
-	if a.report(a.library.setPosition(p.current().ID, resumePosition(p.progress))) {
+	if a.report(a.library.setPosition(p.video.ID, resumePosition(p.progress))) {
 		a.refreshLibrary()
 	}
 }

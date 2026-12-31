@@ -6,9 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -20,29 +24,33 @@ var progressInterval = time.Second // shorter in tests
 
 // playback is an mpv process.
 type playback struct {
-	videos    []video  // played one after another
-	sources   []string // where to play them from, a URL or file
+	video     video // the one it is at
 	audioOnly bool
+	once      bool     // with other settings than usual, not to be used for more
 	stopped   bool     // by the user, so its exit status is meaningless
 	progress  progress // as last seen by the UI
 
-	cmd    *exec.Cmd
-	output bytes.Buffer // what mpv complains about
-	conn   net.Conn     // nil if not supported
-	done   chan struct{}
+	cmd      *exec.Cmd
+	cache    *videoCache
+	files    map[string]bool // IDs of the videos played from the cache
+	output   bytes.Buffer    // what mpv complains about
+	conn     net.Conn        // nil if not supported
+	commands chan []byte     // to be sent, see control
+	done     chan struct{}
 }
 
 // progress is how far a playback got.
 type progress struct {
-	index              int // into videos
+	id                 string // of the video
 	started            bool
 	paused             bool
 	position, duration int // in seconds, 0 if unknown
 	volume             int // compared to the normal 100 %
 }
 
-// mpvArgs returns the options that depend on cfg, and what to play.
-func mpvArgs(cfg config, videos []video, sources []string, audioOnly bool) []string {
+// mpvArgs returns the options that depend on cfg, and what to play from the given
+// index on.
+func mpvArgs(cfg config, videos []video, sources []string, start int, audioOnly bool) []string {
 	var args []string
 	switch {
 	case cfg.CookiesFile != "":
@@ -53,23 +61,58 @@ func mpvArgs(cfg config, videos []video, sources []string, audioOnly bool) []str
 	if format := ytdlFormat(cfg, audioOnly); format != "" {
 		args = append(args, "--ytdl-format="+format)
 	}
+	if start > 0 {
+		args = append(args, fmt.Sprintf("--playlist-start=%d", start))
+	}
 	for i, v := range videos {
-		var options []string
-		if v.Position > 0 && cfg.Resume {
-			options = append(options, fmt.Sprintf("--start=%d", v.Position))
-		}
-		if sources[i] != v.url() {
-			options = append(options, "--force-media-title="+v.Title)
-		}
+		options := fileOptions(cfg, v, sources[i])
 		if len(options) == 0 {
 			args = append(args, sources[i])
 			continue
 		}
 		args = append(args, "--{")
-		args = append(args, options...)
+		for _, name := range slices.Sorted(maps.Keys(options)) {
+			args = append(args, "--"+name+"="+options[name])
+		}
 		args = append(args, sources[i], "--}")
 	}
 	return args
+}
+
+// fileOptions returns the options of mpv that are only for v.
+func fileOptions(cfg config, v video, source string) map[string]string {
+	options := make(map[string]string)
+	if v.Position > 0 && cfg.Resume {
+		options["start"] = strconv.Itoa(v.Position)
+	}
+	if source != v.url() {
+		options["force-media-title"] = v.Title
+	}
+	return options
+}
+
+// source returns where to play v from, a URL or file.
+func (p *playback) source(v video) string {
+	path := p.cache.find(v.ID, p.audioOnly)
+	if path == "" {
+		return v.url()
+	}
+	if p.files == nil {
+		p.files = make(map[string]bool)
+	}
+	p.files[v.ID] = true
+	// Only makes it more likely to be deleted if this fails.
+	_ = os.Chtimes(path, time.Time{}, time.Now())
+	return path
+}
+
+// sourceID returns the ID of the video that a source is for.
+func sourceID(source string) string {
+	if id, ok := strings.CutPrefix(source, (video{}).url()); ok {
+		return id
+	}
+	id, _, _ := strings.Cut(filepath.Base(source), ".")
+	return id
 }
 
 // ytdlFormat returns which formats to prefer, or "" to leave it to mpv.
@@ -92,10 +135,10 @@ func ytdlFormat(cfg config, audioOnly bool) string {
 	return ""
 }
 
-// startPlayback launches mpv without attaching it to the terminal. It calls
-// notify from another goroutine whenever the progress changes.
-func startPlayback(cfg config, videos []video, audioOnly bool, notify func(progress)) (*playback, error) {
-	p := &playback{videos: videos, audioOnly: audioOnly}
+// startPlayback launches mpv without attaching it to the terminal, to play videos
+// from the given index on. It calls notify from another goroutine whenever the progress changes.
+func startPlayback(cfg config, videos []video, start int, audioOnly bool, notify func(progress)) (*playback, error) {
+	p := &playback{audioOnly: audioOnly}
 	p.cmd = exec.Command("mpv", "--msg-level=all=error")
 	if audioOnly {
 		p.cmd.Args = append(p.cmd.Args, "--no-video")
@@ -103,45 +146,40 @@ func startPlayback(cfg config, videos []video, audioOnly bool, notify func(progr
 		p.cmd.Args = append(p.cmd.Args, "--force-window=immediate")
 	}
 	p.cmd.Stdout, p.cmd.Stderr = &p.output, &p.output
-	return p, p.start(cfg, notify)
+	return p, p.start(cfg, videos, start, notify)
 }
 
 // startInTerminal is like startPlayback, but renders the video as text in the
 // current terminal.
-func startInTerminal(cfg config, videos []video, notify func(progress)) (*playback, error) {
+func startInTerminal(cfg config, videos []video, start int, notify func(progress)) (*playback, error) {
 	title := strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) {
 			return -1
 		}
 		return r
-	}, videos[0].Title)
+	}, videos[start].Title)
 	fmt.Printf("Loading %s…\n", title)
 
-	p := &playback{videos: videos}
+	p := &playback{}
 	// Messages would mix with the video, so they come through the connection.
 	p.cmd = exec.Command("mpv", "--really-quiet", "--vo=tct")
 	p.cmd.Stdin, p.cmd.Stdout, p.cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
-	return p, p.start(cfg, notify)
+	return p, p.start(cfg, videos, start, notify)
 }
 
-func (p *playback) start(cfg config, notify func(progress)) error {
+func (p *playback) start(cfg config, videos []video, start int, notify func(progress)) error {
 	conn, started, err := connectMPV(p.cmd)
 	if err == nil {
 		p.conn = conn
 		defer started()
 	}
-	cache := newVideoCache(cfg)
-	for _, v := range p.videos {
-		source := cache.find(v.ID, p.audioOnly)
-		if source == "" {
-			source = v.url()
-		} else {
-			// Only makes it more likely to be deleted if this fails.
-			_ = os.Chtimes(source, time.Time{}, time.Now())
-		}
-		p.sources = append(p.sources, source)
+	p.cache = newVideoCache(cfg)
+	p.video, p.progress.id = videos[start], videos[start].ID
+	sources := make([]string, len(videos))
+	for i, v := range videos {
+		sources[i] = p.source(v)
 	}
-	p.cmd.Args = append(p.cmd.Args, mpvArgs(cfg, p.videos, p.sources, p.audioOnly)...)
+	p.cmd.Args = append(p.cmd.Args, mpvArgs(cfg, videos, sources, start, p.audioOnly)...)
 	if err := p.cmd.Start(); err != nil {
 		if conn != nil {
 			conn.Close()
@@ -149,6 +187,11 @@ func (p *playback) start(cfg config, notify func(progress)) error {
 		return err
 	}
 	p.done = make(chan struct{})
+	p.commands = make(chan []byte, 4*maxQueue)
+	if p.conn != nil {
+		go p.send()
+	}
+	first := p.progress
 	go func() {
 		defer close(p.done)
 		if p.conn == nil {
@@ -157,8 +200,8 @@ func (p *playback) start(cfg config, notify func(progress)) error {
 		if p.cmd.Stderr != &p.output {
 			mpvCommand(p.conn, 0, "request_log_messages", "error")
 		}
-		rec := &recorder{cache: cache, conn: p.conn, videos: p.videos, audioOnly: p.audioOnly}
-		watch(p.conn, p.sources, rec, notify, func(message string) { p.output.WriteString(message) })
+		rec := &recorder{cache: p.cache, conn: p.conn, audioOnly: p.audioOnly}
+		watch(p.conn, first, rec, notify, func(message string) { p.output.WriteString(message) })
 	}()
 	return nil
 }
@@ -195,14 +238,8 @@ func (p *playback) wait() error {
 	return err
 }
 
-// current returns the video that p has got to.
-func (p *playback) current() video { return p.videos[min(p.progress.index, len(p.videos)-1)] }
-
 // saved returns whether p plays its current video from the cache.
-func (p *playback) saved() bool {
-	i := min(p.progress.index, len(p.videos)-1)
-	return p.sources[i] != p.videos[i].url()
-}
+func (p *playback) saved() bool { return p.files[p.video.ID] }
 
 // detach leaves mpv playing on its own when ytgo exits.
 func (p *playback) detach() {
@@ -213,7 +250,43 @@ func (p *playback) detach() {
 }
 
 // control sends mpv a command, if it can still take one.
-func (p *playback) control(command ...any) { _ = mpvCommand(p.conn, 0, command...) }
+// It does not wait for mpv, as mpv may be waiting for the UI to take its answers.
+func (p *playback) control(command ...any) { p.request(command) }
+
+func (p *playback) request(command any) {
+	if data, err := encodeCommand(0, command, false); err == nil {
+		select {
+		case p.commands <- data:
+		case <-p.done:
+		}
+	}
+}
+
+// send passes on the commands of control.
+func (p *playback) send() {
+	for {
+		select {
+		case data := <-p.commands:
+			if _, err := p.conn.Write(data); err != nil {
+				return
+			}
+		case <-p.done:
+			return
+		}
+	}
+}
+
+// insert makes v entry i of the playlist of mpv, which has n so far.
+func (p *playback) insert(v video, i, n int) {
+	source := p.source(v)
+	// By name, as the order of the arguments depends on the version of mpv.
+	p.request(map[string]any{
+		"name": "loadfile", "url": source, "flags": "append", "options": fileOptions(config{Resume: true}, v, source),
+	})
+	if i < n {
+		p.control("playlist-move", n, i)
+	}
+}
 
 // stop makes mpv quit, by force if it does not react.
 func (p *playback) stop() {
@@ -228,12 +301,18 @@ func (p *playback) stop() {
 func mpvCommand(w io.Writer, id int, command ...any) error {
 	// Otherwise recording would block all further commands.
 	async := command[0] == "dump-cache"
-	data, err := json.Marshal(map[string]any{"command": command, "request_id": id, "async": async})
+	data, err := encodeCommand(id, command, async)
 	if err != nil {
 		return err
 	}
-	_, err = w.Write(append(data, '\n'))
+	_, err = w.Write(data)
 	return err
+}
+
+// encodeCommand takes the arguments of a command as a list or by name.
+func encodeCommand(id int, command any, async bool) ([]byte, error) {
+	data, err := json.Marshal(map[string]any{"command": command, "request_id": id, "async": async})
+	return append(data, '\n'), err
 }
 
 // Request IDs, by which to tell the answers of mpv apart.
@@ -246,17 +325,17 @@ const (
 	recordedID
 )
 
-// watch reports changes of the progress through sources, and errors if they were
-// requested, until conn is closed.
+// watch reports how the progress changes from the first one, and errors if they
+// were requested, until conn is closed.
 //
 // mpv must not send anything unasked: once ytgo has exited nobody reads it, and
 // mpv hangs when the connection is full. So this asks for the position instead
 // of having mpv report it for every frame.
-func watch(conn io.ReadWriter, sources []string, rec *recorder, notify func(progress), complain func(string)) {
+func watch(conn io.ReadWriter, first progress, rec *recorder, notify func(progress), complain func(string)) {
 	mpvCommand(conn, 0, "disable_event", "all")
 	mpvCommand(conn, 0, "enable_event", "log-message")
 	mpvCommand(conn, 0, "observe_property", 1, "pause")
-	mpvCommand(conn, 0, "observe_property", 2, "playlist-pos")
+	mpvCommand(conn, 0, "observe_property", 2, "path")
 	mpvCommand(conn, 0, "observe_property", 3, "volume")
 
 	stop := make(chan struct{})
@@ -278,7 +357,7 @@ func watch(conn io.ReadWriter, sources []string, rec *recorder, notify func(prog
 	}()
 
 	defer rec.stop()
-	var last progress
+	last := first
 	var path string // mpv may still be at the previous one after a skip
 	for dec := json.NewDecoder(conn); ; {
 		var msg struct {
@@ -293,7 +372,7 @@ func watch(conn io.ReadWriter, sources []string, rec *recorder, notify func(prog
 			return
 		}
 		now := last
-		current := last.index < len(sources) && path == sources[last.index]
+		current := sourceID(path) == last.id
 		// Data is missing or null while there is nothing to tell.
 		number, isNumber := decode[float64](msg.Data)
 		switch {
@@ -303,9 +382,11 @@ func watch(conn io.ReadWriter, sources []string, rec *recorder, notify func(prog
 			now.paused, _ = decode[bool](msg.Data)
 		case msg.Name == "volume" && isNumber:
 			now.volume = int(number) - 100
-		case msg.Name == "playlist-pos" && isNumber && number >= 0 && int(number) != last.index:
-			now = progress{index: int(number), paused: last.paused, volume: last.volume}
-			rec.stop()
+		case msg.Name == "path":
+			if source, ok := decode[string](msg.Data); ok && sourceID(source) != last.id {
+				now = progress{id: sourceID(source), paused: last.paused, volume: last.volume}
+				rec.stop()
+			}
 		case msg.RequestID == pathID:
 			path, _ = decode[string](msg.Data)
 		case msg.RequestID == durationID && isNumber && current:
@@ -313,7 +394,7 @@ func watch(conn io.ReadWriter, sources []string, rec *recorder, notify func(prog
 		case msg.RequestID == positionID && isNumber && current:
 			now.position, now.started = int(number), true
 			if !last.started {
-				rec.start(now.index, now.position)
+				rec.start(now.id, now.position)
 			}
 		case msg.RequestID == cacheID && current:
 			if state, ok := decode[cacheState](msg.Data); ok {

@@ -8,7 +8,7 @@ A small YouTube client for the terminal. Search for videos, playlists and channe
 
 - Subscriptions with a feed of the latest videos, tags to sort them, playlists, watch later and history
 - Thumbnails in terminals that support sixel
-- Audio only playback, playing whole lists, and resuming where you stopped
+- A queue to arrange while it plays, audio only playback, and resuming where you stopped
 - Import from [FreeTube](https://freetubeapp.io), YouTube and OPML, and export of subscriptions
 
 ## Install
@@ -43,17 +43,20 @@ Press `?` for all keys. The most important ones:
 | --- | --- |
 | `/` | search or open the link of a video or playlist, or filter the list in other tabs |
 | `f`, `ctrl+t` | search for videos, playlists or channels |
-| `enter` | play |
+| `enter` | play now, then go on with the queue |
+| `P` | play the whole list, or the marked videos |
+| `e` | add to the queue |
+| `J`, `K`, `d`, `D` | in the queue: move down or up, remove, clear |
 | `a` | switch between playing video and audio only |
 | `v` | play in another quality, once |
 | `space`, `x` | pause, stop playback |
 | `,`, `.` | go back or skip 10 seconds |
 | `-`, `+` | volume |
-| `<`, `>` | previous or next video, when playing several |
-| `1`-`6`, `tab` | switch tab |
+| `<`, `>` | previous or next video of the queue |
+| `1`-`7`, `tab` | switch tab |
 | `s` | subscribe to the channel |
 | `w`, `p` | add to watch later, to a playlist |
-| `m`, `M` | mark videos, for keys like `w`, `p` and `d` to apply to all marked ones |
+| `m`, `M` | mark videos, for keys like `w`, `p`, `e` and `d` to apply to all marked ones |
 | `C` | copy a playlist of YouTube to a local one |
 | `esc` | close the channel or playlist |
 | `S` | sort subscriptions, history or playlist |
