@@ -1,0 +1,353 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/gdamore/tcell/v3"
+	"github.com/gdamore/tcell/v3/vt"
+)
+
+// fakeMPVLog is set for the test binary to act as mpv, writing its arguments to
+// that file.
+const fakeMPVLog = "YTGO_FAKE_MPV_LOG"
+
+func TestMain(m *testing.M) {
+	if path := os.Getenv(fakeMPVLog); path != "" {
+		os.Exit(fakeMPV(path, os.Args[1:]))
+	}
+	os.Exit(m.Run())
+}
+
+func fakeMPV(log string, args []string) int {
+	if err := os.WriteFile(log, []byte(strings.Join(args, "\n")), 0o600); err != nil {
+		fmt.Println(err)
+		return 1
+	}
+	if strings.HasSuffix(args[len(args)-1], failingVideo) {
+		fmt.Println("cannot play this")
+		return 2
+	}
+	return 0
+}
+
+// installFakeMPV puts a fake mpv first in PATH and returns the file its
+// arguments end up in.
+func installFakeMPV(t *testing.T) string {
+	t.Helper()
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if err := os.Symlink(self, filepath.Join(dir, "mpv")); err != nil {
+		t.Skip(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	log := filepath.Join(dir, "args")
+	t.Setenv(fakeMPVLog, log)
+	return log
+}
+
+const failingVideo = "00000000002"
+
+func testVideo(i int) video {
+	return video{
+		ID: fmt.Sprintf("%011d", i), Title: fmt.Sprintf("Video number %d", i),
+		Channel: fmt.Sprintf("Channel %d", i%2), ChannelID: fmt.Sprintf("UCchannel%d", i%2),
+	}
+}
+
+// fakeYouTube answers searches with videos 1 to 20, then 21 to 25. The query
+// "broken" fails. Every channel has two videos in its feed.
+func fakeYouTube(w http.ResponseWriter, r *http.Request) {
+	if channel, ok := strings.CutPrefix(r.URL.Query().Get("playlist_id"), "UULF"); ok {
+		io.WriteString(w, `<feed xmlns:yt="a" xmlns:media="b">`)
+		for i := range 2 {
+			fmt.Fprintf(w, feedEntry, fmt.Sprintf("%s-%02d", channel, i), "UC"+channel, "2026-12-22T20:12:56+00:00")
+		}
+		io.WriteString(w, "</feed>")
+		return
+	}
+
+	var req struct{ Query, Continuation string }
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Query == "broken" {
+		w.WriteHeader(http.StatusTeapot)
+		return
+	}
+	from, to, items := 1, 20, []string{}
+	if req.Continuation != "" {
+		from, to = 21, 25
+	}
+	for i := from; i <= to; i++ {
+		v := testVideo(i)
+		items = append(items, fmt.Sprintf(`{"videoRenderer":{"videoId":%q,"title":{"simpleText":%q},"longBylineText":{"runs":[
+			{"text":%q,"navigationEndpoint":{"browseEndpoint":{"browseId":%q}}}]}}}`, v.ID, v.Title, v.Channel, v.ChannelID))
+	}
+	if req.Continuation == "" {
+		items = append(items, `{"continuationItemRenderer":{"continuationEndpoint":{"continuationCommand":{"token":"more"}}}}`)
+	}
+	fmt.Fprintf(w, `{"contents":{"twoColumnSearchResultsRenderer":{"primaryContents":{"sectionListRenderer":{"contents":[%s]}}}}}`,
+		strings.Join(items, ","))
+}
+
+// ui drives an app without its event loop.
+type ui struct {
+	*app
+	t *testing.T
+}
+
+func newUI(t *testing.T, width, height int) *ui {
+	t.Helper()
+	dir := t.TempDir()
+	cfg, err := loadConfig("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.DataPath, cfg.ThumbDir = filepath.Join(dir, "data.json"), filepath.Join(dir, "thumbs")
+	lib, err := openLibrary(cfg.DataPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(fakeYouTube))
+	t.Cleanup(srv.Close)
+
+	screen, err := tcell.NewTerminfoScreenFromTty(vt.NewMockTerm(vt.MockOptSize{X: vt.Col(width), Y: vt.Row(height)}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := screen.Init(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(screen.Fini)
+
+	a := newApp(cfg, lib)
+	a.youtube = &youtube{baseURL: srv.URL, client: srv.Client()}
+	a.screen, a.ctx = screen, t.Context()
+	return &ui{a, t}
+}
+
+// press sends keys, named as by keyName. Anything else is typed.
+func (u *ui) press(keys ...string) {
+	u.t.Helper()
+	named := make(map[string]tcell.Key)
+	for key, name := range keyNames {
+		named[name] = key
+	}
+	for _, key := range keys {
+		if k, ok := named[key]; ok {
+			u.handleEvent(tcell.NewEventKey(k, "", tcell.ModNone))
+		} else if letter, ok := strings.CutPrefix(key, "ctrl+"); ok {
+			u.handleEvent(tcell.NewEventKey(tcell.KeyRune, letter, tcell.ModCtrl))
+		} else {
+			for _, r := range key {
+				u.handleEvent(tcell.NewEventKey(tcell.KeyRune, string(r), tcell.ModNone))
+			}
+		}
+		u.settle()
+	}
+}
+
+func (u *ui) click(x, y int) {
+	u.t.Helper()
+	u.handleEvent(tcell.NewEventMouse(x, y, tcell.ButtonPrimary, tcell.ModNone))
+	u.handleEvent(tcell.NewEventMouse(x, y, tcell.ButtonNone, tcell.ModNone))
+	u.settle()
+}
+
+// settle waits until nothing is loading.
+func (u *ui) settle() {
+	u.t.Helper()
+	u.waitFor(func() bool {
+		for _, l := range u.tabs() {
+			if l.loading {
+				return false
+			}
+		}
+		return true
+	})
+}
+
+// waitFor applies background updates until done.
+func (u *ui) waitFor(done func() bool) {
+	u.t.Helper()
+	timeout := time.After(10 * time.Second)
+	for !done() {
+		select {
+		case update := <-u.updates:
+			update()
+		case <-timeout:
+			u.t.Fatalf("timeout, the screen shows:\n%s", u.text())
+		}
+	}
+}
+
+// text draws the screen and returns what is on it.
+func (u *ui) text() string {
+	u.draw()
+	width, height := u.screen.Size()
+	var b strings.Builder
+	for y := range height {
+		line := ""
+		for x := 0; x < width; {
+			s, _, w := u.screen.Get(x, y)
+			line += s
+			x += max(w, 1)
+		}
+		b.WriteString(strings.TrimRight(line, " ") + "\n")
+	}
+	return b.String()
+}
+
+func (u *ui) expect(texts ...string) {
+	u.t.Helper()
+	screen := u.text()
+	for _, s := range texts {
+		if !strings.Contains(screen, s) {
+			u.t.Fatalf("%q is not on the screen:\n%s", s, screen)
+		}
+	}
+}
+
+func (u *ui) refuse(texts ...string) {
+	u.t.Helper()
+	screen := u.text()
+	for _, s := range texts {
+		if strings.Contains(screen, s) {
+			u.t.Fatalf("%q is on the screen:\n%s", s, screen)
+		}
+	}
+}
+
+func TestUISearch(t *testing.T) {
+	u := newUI(t, 100, 20)
+	u.expect("Press / to search YouTube", "Search YouTube")
+	u.press("/", "golang", "enter")
+	u.expect("▌ Video number 1", "Channel 1", "1/20")
+	u.press("j", "j")
+	u.expect("3/20")
+	u.press("G")
+	u.expect("20/25") // loads the next page
+	u.press("G")
+	u.expect("Video number 25", "25/25")
+	u.press("g")
+	u.expect("1/25")
+
+	u.press("/", "ctrl+u", "broken", "enter")
+	u.expect("418", "Loading failed")
+	u.press("/", "ctrl+u", "up", "up")
+	u.expect("/ golang")
+}
+
+func TestUIPlaylists(t *testing.T) {
+	u := newUI(t, 100, 20)
+	u.press("/", "x", "enter", "w")
+	u.expect("Saved to watch later", "★")
+	u.press("j", "p", "Mix", "enter")
+	u.expect("Added to Mix")
+	u.press("3")
+	u.expect("Video number 1", "1/1")
+	u.press("o", "Mix", "enter")
+	u.expect("3 Mix", "Video number 2")
+	u.press("R", "ctrl+u", "Songs", "enter")
+	u.expect("3 Songs")
+	u.press("d")
+	u.expect("This playlist is empty")
+	u.press("D", "down", "enter")
+	u.expect("Deleted Songs", "3 Watch later", "Video number 1")
+}
+
+func TestUISubscriptions(t *testing.T) {
+	u := newUI(t, 120, 24)
+	u.press("/", "x", "enter", "s")
+	u.expect("Subscribed to Channel 1")
+	u.press("j", "t", "news", "enter")
+	u.expect("Subscribed to Channel 0, tagged as news")
+	u.press("2")
+	u.expect("newest first", "1/4", "2 Subscriptions")
+	u.press("T", "news", "enter")
+	u.expect("2 Subscriptions: news", "1/2")
+	u.press("T", "enter", "S")
+	u.expect("most viewed first", "1/4")
+	u.press("s")
+	u.expect("Unsubscribed from", "1/2")
+}
+
+func TestUIFilterAndHelp(t *testing.T) {
+	u := newUI(t, 100, 20)
+	for i := range 12 {
+		if err := u.library.addHistory(testVideo(i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	u.refreshLibrary()
+	u.press("4", "/", "number 11")
+	u.expect("Video number 11", "1/1")
+	u.press("enter", "d")
+	u.expect("Nothing matches the filter")
+	u.press("esc")
+	u.expect("1/11")
+	u.press("?", "half a page")
+	u.expect("ctrl+d ctrl+u")
+	u.refuse("play video")
+	u.press("esc", "q")
+	if !u.quitting {
+		t.Error("q does not quit")
+	}
+}
+
+func TestUIMouse(t *testing.T) {
+	u := newUI(t, 100, 20)
+	u.press("/", "x", "enter")
+	u.click(5, listTop+2*itemHeight)
+	u.expect("3/20")
+	u.handleEvent(tcell.NewEventMouse(5, 5, tcell.WheelDown, tcell.ModNone))
+	u.expect("4/20")
+	u.click(5, inputRow)
+	if !u.typing {
+		t.Error("clicking the input does not focus it")
+	}
+}
+
+func TestUIPlay(t *testing.T) {
+	log := installFakeMPV(t)
+	u := newUI(t, 100, 20)
+	stopped := func() bool { return len(u.playing) == 0 }
+
+	u.press("/", "x", "enter", "a")
+	u.expect("Playing audio: Video number 1", "✓")
+	u.waitFor(stopped)
+	args, err := os.ReadFile(log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := string(args); !strings.Contains(s, "--no-video") || !strings.HasSuffix(s, testVideo(1).url()) {
+		t.Errorf("mpv was called with %q", s)
+	}
+
+	u.press("j", "enter")
+	u.waitFor(stopped)
+	u.expect("mpv: cannot play this")
+	u.press("4")
+	u.expect("Video number 2", "1/2")
+}
+
+// The UI has to draw at any size, whatever is on it.
+func TestUISizes(t *testing.T) {
+	for _, size := range [][2]int{{1, 1}, {5, 3}, {20, 6}, {40, 15}, {60, 40}, {200, 60}} {
+		u := newUI(t, size[0], size[1])
+		u.preview.supported = false
+		u.press("/", "x", "enter", "G")
+		u.draw()
+		u.press("?", "G")
+		u.draw()
+	}
+}
