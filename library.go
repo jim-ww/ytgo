@@ -12,13 +12,14 @@ import (
 
 const maxHistory = 1000
 
-// library is the user's local data, stored as JSON. Both lists are ordered
+// library is the user's local data, stored as JSON. All lists are ordered
 // newest first.
 type library struct {
 	path string
 
-	History    []video `json:"history"`
-	WatchLater []video `json:"watch_later"`
+	History    []video  `json:"history"`
+	WatchLater []video  `json:"watch_later"`
+	Searches   []string `json:"searches"`
 }
 
 func openLibrary(path string) (*library, error) {
@@ -68,6 +69,14 @@ func (l *library) addHistory(v video) error {
 
 func (l *library) removeHistory(id string) error {
 	return l.update(func() { l.History = without(l.History, id) })
+}
+
+func (l *library) addSearch(query string) error {
+	return l.update(func() {
+		others := slices.DeleteFunc(l.Searches, func(s string) bool { return s == query })
+		l.Searches = append([]string{query}, others...)
+		l.Searches = l.Searches[:min(len(l.Searches), maxHistory)]
+	})
 }
 
 // setWatchLater saves v for later, or removes it.

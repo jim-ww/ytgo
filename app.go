@@ -32,6 +32,9 @@ type app struct {
 	tab        *list
 	previous   *list // tab to return to from channel
 
+	recalled int    // position in the past searches, 0 being draft
+	draft    string // what was typed before recalling a search
+
 	typing   bool // keys go to the input of tab
 	pasting  bool
 	help     bool
@@ -172,7 +175,13 @@ func (a *app) handleInputKey(key string, ev *tcell.EventKey) {
 			a.inputChanged()
 		}
 		a.typing = false
-	case "tab", "down":
+	case "up", "ctrl+p":
+		a.recallSearch(1)
+	case "down", "ctrl+n":
+		if !a.recallSearch(-1) {
+			a.typing = false
+		}
+	case "tab":
 		a.typing = false
 	default:
 		if a.tab.input.handle(key) {
@@ -182,6 +191,32 @@ func (a *app) handleInputKey(key string, ev *tcell.EventKey) {
 			a.inputChanged()
 		}
 	}
+}
+
+// recallSearch replaces the query with one that is step searches older, or
+// newer if negative. It returns false if there is nothing to move to.
+func (a *app) recallSearch(step int) bool {
+	if a.tab != a.search || !a.cfg.SearchHistory {
+		return false
+	}
+	searches := a.library.Searches
+	if a.recalled == 0 {
+		a.draft = a.search.input.String()
+	}
+	i := a.recalled + step
+	if i == 1 && len(searches) > 0 && searches[0] == a.draft {
+		i += step // the draft already shows this one
+	}
+	if i < 0 || i > len(searches) {
+		return false
+	}
+	a.recalled = i
+	if i == 0 {
+		a.search.input.set(a.draft)
+	} else {
+		a.search.input.set(searches[i-1])
+	}
+	return true
 }
 
 // inputChanged filters the list as the user types, except in the search tab,
@@ -361,6 +396,10 @@ func (a *app) refreshLibrary() {
 func (a *app) submitSearch() {
 	query := strings.TrimSpace(a.search.input.String())
 	a.typing = false
+	a.recalled = 0
+	if a.cfg.SearchHistory {
+		a.report(a.library.addSearch(query))
+	}
 	a.search.empty = fmt.Sprintf("No videos found for %q", query)
 	a.search.reset(func(ctx context.Context, token string) (page, error) {
 		return a.youtube.search(ctx, query, token)

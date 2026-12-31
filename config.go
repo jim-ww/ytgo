@@ -15,6 +15,7 @@ type config struct {
 	DataPath      string `json:"data_path"`      // watch history and saved videos
 	ThumbDir      string `json:"thumb_dir"`      // thumbnail cache
 	TerminalVideo bool   `json:"terminal_video"` // play video inside the terminal
+	SearchHistory bool   `json:"search_history"` // remember searches
 }
 
 func defaultConfigPath() string {
@@ -37,8 +38,9 @@ func defaultDataPath() string {
 // path means the default location, where a missing file is not an error.
 func loadConfig(path string) (config, error) {
 	cfg := config{
-		DataPath: defaultDataPath(),
-		ThumbDir: filepath.Join(os.TempDir(), "ytgo-thumbs"),
+		DataPath:      defaultDataPath(),
+		ThumbDir:      filepath.Join(os.TempDir(), "ytgo-thumbs"),
+		SearchHistory: true,
 	}
 
 	optional := path == ""

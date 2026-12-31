@@ -25,8 +25,13 @@ func TestLoadConfig(t *testing.T) {
 	if want := filepath.Join(home, "data.json"); cfg.DataPath != want {
 		t.Errorf("DataPath = %q, want %q", cfg.DataPath, want)
 	}
-	if !cfg.TerminalVideo || cfg.ThumbDir == "" {
+	if !cfg.TerminalVideo || !cfg.SearchHistory || cfg.ThumbDir == "" {
 		t.Errorf("cfg = %+v", cfg)
+	}
+
+	write(`{"search_history": false}`)
+	if cfg, err := loadConfig(path); err != nil || cfg.SearchHistory {
+		t.Errorf("SearchHistory = %v, %v, want it disabled", cfg.SearchHistory, err)
 	}
 
 	write(`{"typo": 1}`)

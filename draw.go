@@ -42,6 +42,7 @@ var helpKeys = [][2]string{
 	{"d", "remove from history or watch later"},
 	{"", ""},
 	{"/", "search, or filter outside the search tab"},
+	{"↑ ↓", "go through past searches, in the search field"},
 	{"esc", "clear filter, close channel"},
 	{"tab, 1-4", "switch tab"},
 	{"j k ↓ ↑", "move"},
@@ -306,6 +307,9 @@ func (a *app) drawHints(lay layout) {
 		hints = [][2]string{{"any key", "close help"}}
 	case a.typing && a.tab == a.search:
 		hints = [][2]string{{"enter", "search"}, {"esc", "back to list"}, {"ctrl+c", "quit"}}
+		if a.cfg.SearchHistory && len(a.library.Searches) > 0 {
+			hints = slices.Insert(hints, 1, [2]string{"↑ ↓", "past searches"})
+		}
 	case a.typing:
 		hints = [][2]string{{"enter", "keep filter"}, {"esc", "clear"}, {"ctrl+c", "quit"}}
 	case len(a.playing) > 0:
