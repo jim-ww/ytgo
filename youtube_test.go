@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -104,5 +105,30 @@ func TestSearchError(t *testing.T) {
 	yt, _ := serve(t, http.StatusTooManyRequests, "")
 	if _, err := yt.search(t.Context(), "golang", ""); err == nil {
 		t.Error("no error for status 429")
+	}
+}
+
+func TestUnexpectedResponse(t *testing.T) {
+	section := func(items string) string {
+		return `{"contents":{"twoColumnSearchResultsRenderer":{"primaryContents":{"sectionListRenderer":{"contents":[
+			{"itemSectionRenderer":{"contents":[` + items + `]}}]}}}}}`
+	}
+	unknown := `{"newRenderer":{}}`
+	tests := []struct{ name, response, want string }{
+		{"no results", section(unknown), ""},
+		{"channel without videos", `{"contents":{"twoColumnBrowseResultsRenderer":{"tabs":[{"tabRenderer":{}}]}}}`, ""},
+		{"nothing known", `{"contents":{"newResults":{}}}`, "unexpected response"},
+		{"renamed videos", section(strings.Repeat(unknown+",", 9) + unknown), "unexpected response"},
+		{"missing channel", `{"alerts":[{"alertRenderer":{"text":{"simpleText":"This channel does not exist."}}}]}`, "does not exist"},
+	}
+	for _, tt := range tests {
+		yt, _ := serve(t, http.StatusOK, tt.response)
+		_, err := yt.search(t.Context(), "golang", "")
+		if (err != nil) != (tt.want != "") || err != nil && !strings.Contains(err.Error(), tt.want) {
+			t.Errorf("%s: got error %v, want %q", tt.name, err, tt.want)
+		}
+		if _, err := yt.search(t.Context(), "golang", "more"); err != nil {
+			t.Errorf("%s, as a later page: %v", tt.name, err)
+		}
 	}
 }

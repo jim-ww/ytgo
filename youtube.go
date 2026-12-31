@@ -17,6 +17,10 @@ const (
 	youtubeURL    = "https://www.youtube.com"
 	clientVersion = "2.20261222.00.00"
 
+	// minUnknown is how many entries of a page have to be unknown to suspect
+	// that videos are among them. Pages without results hold a message or two.
+	minUnknown = 5
+
 	// Opaque filters understood by the API.
 	paramsVideosOnly = "EgIQAQ=="
 	paramsVideosTab  = "EgZ2aWRlb3PyBgQKAjoA"
@@ -55,6 +59,8 @@ type channel struct {
 type page struct {
 	videos []video
 	next   string
+
+	unknown int // entries that are not videos
 }
 
 // youtube talks to the JSON API behind the YouTube website and to its feeds.
@@ -115,7 +121,26 @@ func (y *youtube) call(ctx context.Context, endpoint string, body map[string]any
 	if err := json.NewDecoder(resp.Body).Decode(&r); err != nil {
 		return page{}, fmt.Errorf("youtube: decode response: %w", err)
 	}
-	return r.page(), nil
+	p := r.page()
+	if _, more := body["continuation"]; !more {
+		return p, r.check(p)
+	}
+	return p, nil
+}
+
+// check returns an error if r, a first page, does not look as expected. Without
+// it, a change of the API would look like there are no videos.
+func (r *response) check(p page) error {
+	for _, alert := range r.Alerts {
+		if s := alert.Renderer.Text.String(); s != "" && len(r.Contents.Browse.Tabs) == 0 {
+			return fmt.Errorf("youtube: %s", s)
+		}
+	}
+	noContents := len(r.Contents.Browse.Tabs) == 0 && len(r.Contents.Search.PrimaryContents.SectionListRenderer.Contents) == 0
+	if noContents || len(p.videos) == 0 && p.unknown >= minUnknown {
+		return errors.New("youtube: unexpected response, ytgo may need an update")
+	}
+	return nil
 }
 
 // do sends req and turns unsuccessful responses into errors.
@@ -165,6 +190,12 @@ type response struct {
 	// Later pages arrive as commands in search and as actions in browse.
 	Commands []appendItems `json:"onResponseReceivedCommands"`
 	Actions  []appendItems `json:"onResponseReceivedActions"`
+
+	Alerts []struct {
+		Renderer struct {
+			Text text `json:"text"`
+		} `json:"alertRenderer"`
+	} `json:"alerts"`
 }
 
 type appendItems struct {
@@ -217,6 +248,8 @@ func (p *page) add(items []item) {
 			p.addVideo(it.Video.video())
 		case it.Lockup != nil && it.Lockup.Type == "LOCKUP_CONTENT_TYPE_VIDEO":
 			p.addVideo(it.Lockup.video())
+		default:
+			p.unknown++
 		}
 	}
 }
@@ -228,6 +261,8 @@ var videoID = regexp.MustCompile(`^[\w-]{11}$`)
 func (p *page) addVideo(v video) {
 	if videoID.MatchString(v.ID) {
 		p.videos = append(p.videos, v)
+	} else {
+		p.unknown++
 	}
 }
 
