@@ -1,0 +1,92 @@
+<p align="center"><img src=".assets/ytgo-logo.png" alt="ytgo" width="200"></p>
+
+# ytgo
+
+A small YouTube client for the terminal. Search, subscribe and keep playlists without an account: everything is stored locally, and [mpv](https://mpv.io) plays the videos.
+
+- Subscriptions with a feed of the latest videos, tags to sort them, playlists, watch later and history
+- Thumbnails in terminals that support sixel
+- Audio only playback
+- Import from [FreeTube](https://freetubeapp.io)
+
+## Install
+
+Requires mpv and [yt-dlp](https://github.com/yt-dlp/yt-dlp).
+
+```sh
+go install github.com/jim-ww/ytgo@latest
+```
+
+or, with Nix, which brings mpv along:
+
+```sh
+nix run github:jim-ww/ytgo
+```
+
+## Usage
+
+```sh
+ytgo                    # start with an empty search
+ytgo lofi hip hop       # search right away
+ytgo -t                 # play videos inside the terminal
+ytgo -config work.json  # use another config file
+ytgo -import file...    # import from FreeTube and exit
+```
+
+Press `?` for all keys. The most important ones:
+
+| Key | Action |
+| --- | --- |
+| `/` | search, or filter the list in other tabs |
+| `enter`, `a` | play video, play audio only |
+| `x` | stop playback |
+| `1`-`5`, `tab` | switch tab |
+| `s`, `t` | subscribe to the channel, tag it |
+| `T`, `S`, `r` | in the subscriptions: choose a tag, sort, refresh |
+| `w`, `p` | add to watch later, to a playlist |
+| `o` | open a subscribed channel, or another playlist |
+| `c` | open the channel of the video |
+| `y` | copy the link |
+
+Copying is up to the terminal. Inside tmux it needs `set -s set-clipboard on`.
+
+### Import from FreeTube
+
+```sh
+ytgo -import ~/.config/FreeTube/*.db
+```
+
+This takes over subscriptions, history and playlists, either from the data directory of FreeTube or from files it exported. Profiles become tags. Importing again only adds what is new.
+
+## Configuration
+
+ytgo reads `~/.config/ytgo/config.json`, or the file given with `-config`. All options are optional:
+
+```json
+{
+  "data_path": "~/.local/share/ytgo/data.json",
+  "thumb_dir": "/tmp/ytgo-thumbs",
+  "terminal_video": false,
+  "search_history": true,
+  "videos_per_channel": 15,
+  "feed_sort": "newest",
+  "cookies_from_browser": "firefox"
+}
+```
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `data_path` | `~/.local/share/ytgo/data.json` | subscriptions, playlists, history and searches |
+| `thumb_dir` | `ytgo-thumbs` in the temporary directory | downloaded thumbnails |
+| `terminal_video` | `false` | play videos inside the terminal, like `-t` |
+| `search_history` | `true` | remember searches, to recall them with `↑` and complete them with `tab` |
+| `videos_per_channel` | `15` | how many videos of each channel the feed shows, up to 15 |
+| `feed_sort` | `newest` | initial order of the feed: `newest`, `views` or `channel` |
+| `cookies_from_browser` | | play videos with the cookies of this browser, as in `yt-dlp --cookies-from-browser` |
+| `cookies_file` | | the same with a cookie file in Netscape format, which yt-dlp also updates |
+
+Cookies are only needed for videos that YouTube does not play without an account, such as age-restricted ones. They are used for playback, not for searching. Set at most one of the two options.
+
+## License
+
+[GPL-3.0](LICENSE)
