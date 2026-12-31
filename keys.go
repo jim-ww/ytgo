@@ -120,7 +120,7 @@ func (a *app) bindings() []binding {
 		{keys: []string{"/", "i"}, help: "search, or filter outside the search tab", hint: "search", run: func() { a.typing = true }},
 		{keys: []string{"f", "ctrl+t"}, help: "search for everything, videos, playlists or channels", hint: a.searchKind.next().String(), off: a.tab != a.search, run: a.cycleSearchKind},
 		{keys: []string{"?"}, help: "show this help", hint: "help", run: a.showHelp},
-		{keys: []string{"q"}, help: "quit", hint: "quit", run: func() { a.quitting = true }},
+		{keys: []string{"q"}, help: "quit", hint: "quit", run: a.quit},
 		{keys: []string{"y"}, online: true, help: "copy link", hint: "link", run: withVideo(a.copyLink)},
 		{keys: []string{"v"}, video: true, help: "play video in another quality, once", hint: "quality", run: withVideo(a.pickQuality)},
 		{keys: []string{"w"}, video: true, help: "add to or remove from watch later", hint: "watch later", run: a.toggleWatchLater},

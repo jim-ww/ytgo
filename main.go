@@ -75,7 +75,7 @@ func run() error {
 		return fmt.Errorf("mpv is required for playback: %w", err)
 	}
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
 
 	return newApp(cfg, library).run(ctx, strings.Join(flag.Args(), " "))

@@ -335,6 +335,10 @@ func (a *app) drawStatus(lay layout) {
 		a.print(right, y, lay.width-right, position, styleDim)
 	}
 
+	if a.leaving {
+		a.print(1, y, right-2, "Keep playing in the background?", styleSelected)
+		return
+	}
 	a.print(1, y, right-2, a.status, styleText)
 }
 
@@ -393,6 +397,8 @@ func (a *app) describe(p *playback) string {
 func (a *app) drawHints(lay layout) {
 	var hints [][2]string
 	switch {
+	case a.leaving:
+		hints = [][2]string{{"y", "keep playing"}, {"n", "stop"}, {"esc", "cancel"}}
 	case a.picker != nil:
 		hints = [][2]string{{"enter", "select"}, {"↑ ↓", "move"}, {"esc", "close"}}
 	case a.typing && a.tab == a.search:

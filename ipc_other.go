@@ -16,3 +16,6 @@ const maxQueue = 500
 func connectMPV(*exec.Cmd) (net.Conn, func(), error) {
 	return nil, nil, errors.ErrUnsupported
 }
+
+// ownSession is not needed here.
+func ownSession(*exec.Cmd) {}

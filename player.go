@@ -108,7 +108,7 @@ func (a *app) playbackEnded(p *playback, err error) {
 	if p != a.player {
 		return // replaced
 	}
-	a.player = nil
+	a.player, a.leaving = nil, false
 	a.savePosition(p)
 	if err != nil && !p.stopped {
 		a.status = "mpv: " + err.Error()

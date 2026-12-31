@@ -67,6 +67,8 @@ type app struct {
 	picker   *picker // shown instead of the tab, if any
 	typing   bool    // keys go to the input of tab
 	pasting  bool
+	leaving  bool // asking whether to keep playing after quitting
+	detached bool // the answer to that
 	quitting bool
 	status   string // cleared by the next key press
 	undo     func() // brings back what was removed last, if anything
@@ -175,12 +177,36 @@ func (a *app) close() {
 	if p := a.player; p != nil {
 		a.savePosition(p)
 		p.detach()
-		if p.audioOnly { // has no window to close it with
+		if !a.detached {
 			p.stop()
 		}
 	}
 	if a.subscriptions.loading {
 		a.saveFeed() // the channels loaded so far
+	}
+}
+
+// quit exits, but first asks what to do with what is playing, if anything.
+func (a *app) quit() {
+	if a.live() != nil {
+		a.leaving = true
+		return
+	}
+	a.quitting = true
+}
+
+// handleLeavingKey takes the answer to the question of quit. Keys that are none
+// cancel it.
+func (a *app) handleLeavingKey(key string) {
+	a.leaving = false
+	switch key {
+	case "y", "Y":
+		if p := a.live(); p != nil && p.progress.paused && p.audioOnly {
+			p.resume() // there is no window to do it in
+		}
+		a.detached, a.quitting = true, true
+	case "n", "N", "ctrl+c":
+		a.quitting = true
 	}
 }
 
@@ -213,8 +239,11 @@ func (a *app) handleEvent(ev tcell.Event) {
 				a.tab.input.insert(ev.Str())
 				a.inputChanged()
 			}
+		case a.leaving:
+			a.status = ""
+			a.handleLeavingKey(key)
 		case key == "ctrl+c":
-			a.quitting = true
+			a.quit()
 		case key == "ctrl+l":
 			a.redraw()
 		case a.picker != nil:
@@ -368,6 +397,9 @@ func (a *app) handleMouse(ev *tcell.EventMouse) {
 	pressed := ev.Buttons()&tcell.ButtonPrimary != 0
 	clicked := pressed && !a.mouseDown
 	a.mouseDown = pressed
+	if clicked {
+		a.leaving = false
+	}
 
 	switch {
 	case ev.Buttons()&tcell.WheelDown != 0:

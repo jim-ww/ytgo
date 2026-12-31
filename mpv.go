@@ -146,6 +146,7 @@ func startPlayback(cfg config, videos []video, start int, audioOnly bool, notify
 		p.cmd.Args = append(p.cmd.Args, "--force-window=immediate")
 	}
 	p.cmd.Stdout, p.cmd.Stderr = &p.output, &p.output
+	ownSession(p.cmd)
 	return p, p.start(cfg, videos, start, notify)
 }
 
@@ -246,6 +247,14 @@ func (p *playback) detach() {
 	if p.conn != nil {
 		// Nobody would check the recording, or end that of a live stream.
 		mpvCommand(p.conn, 0, "dump-cache", 0, 0, "")
+	}
+}
+
+// resume ends a pause. Unlike with control, mpv has the command when this
+// returns, so that ytgo can exit.
+func (p *playback) resume() {
+	if p.conn != nil {
+		mpvCommand(p.conn, 0, "set_property", "pause", false)
 	}
 }
 

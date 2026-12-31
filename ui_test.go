@@ -1045,6 +1045,46 @@ func TestUIPlay(t *testing.T) {
 	}
 }
 
+// Quitting asks whether to keep playing, but only while something is.
+func TestUIQuitWhilePlaying(t *testing.T) {
+	installFakeMPV(t)
+	const question = "Keep playing in the background?"
+	for _, tt := range []struct {
+		keys              []string
+		quits, keepsGoing bool
+	}{
+		{[]string{"q", "y"}, true, true},
+		{[]string{"q", "n"}, true, false},
+		{[]string{"ctrl+c", "ctrl+c"}, true, false},
+		{[]string{"q", "esc"}, false, true},
+	} {
+		for _, mode := range []string{"", "a"} {
+			u := newUI(t, 100, 20)
+			u.press("/", "x", "enter", mode, "enter")
+			u.waitFor(func() bool { return u.player.progress.started })
+			p := u.player
+			u.press(tt.keys[0])
+			u.expect(question, "y keep playing")
+			if u.quitting {
+				t.Fatalf("%v quits without an answer", tt.keys)
+			}
+			u.press(tt.keys[1])
+			u.refuse(question)
+			if u.quitting != tt.quits {
+				t.Errorf("%v: quitting is %t", tt.keys, u.quitting)
+			}
+			if tt.quits {
+				u.close()
+			}
+			if p.stopped == tt.keepsGoing {
+				t.Errorf("%v: stopped is %t", tt.keys, p.stopped)
+			}
+			p.stop()
+			u.waitFor(func() bool { return u.player == nil })
+		}
+	}
+}
+
 // Switching the mode goes on from where it was, in a new mpv that takes the place
 // of the one before.
 func TestUISwitchMode(t *testing.T) {

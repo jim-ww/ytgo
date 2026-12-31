@@ -43,3 +43,6 @@ func connectMPV(cmd *exec.Cmd) (net.Conn, func(), error) {
 	cmd.Args = append(cmd.Args, fmt.Sprintf("--input-ipc-client=fd://%d", firstExtra))
 	return conn, started, nil
 }
+
+// ownSession keeps cmd running when the terminal closes.
+func ownSession(cmd *exec.Cmd) { cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true} }
