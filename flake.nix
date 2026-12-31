@@ -17,7 +17,7 @@
       systems = flake-utils.lib.defaultSystems;
 
       perSystem = {pkgs, ...}: let
-        runtimeDeps = [pkgs.mpv];
+        runtimeDeps = [pkgs.mpv pkgs.yt-dlp];
         ytgoPkg = pkgs.buildGoModule rec {
           pname = "ytgo";
           version = "1.0";

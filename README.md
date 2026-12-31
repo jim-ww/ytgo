@@ -19,7 +19,7 @@ Requires mpv and [yt-dlp](https://github.com/yt-dlp/yt-dlp).
 go install github.com/jim-ww/ytgo@latest
 ```
 
-or, with Nix, which brings mpv along:
+or, with Nix, which brings both along:
 
 ```sh
 nix run github:jim-ww/ytgo
@@ -62,6 +62,12 @@ ytgo -import ~/.config/FreeTube/*.db
 ```
 
 This takes over subscriptions, history and playlists, either from the data directory of FreeTube or from files it exported. Profiles become tags. Importing again only adds what is new.
+
+### Requests to YouTube
+
+ytgo makes as few requests as it can. The feed of a channel is checked when you open the subscriptions, every 1 to 24 hours depending on how often the channel has new videos. `r` checks all of them, at most every 15 minutes. Searches and channel pages are remembered for 10 minutes.
+
+If YouTube changes in a way ytgo does not understand, it lets yt-dlp search instead, so keep that up to date. `YTGO_LIVE=1 go test -run TestLive -v .` shows what currently works.
 
 ## Configuration
 

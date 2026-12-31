@@ -9,7 +9,9 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -68,7 +70,25 @@ type page struct {
 type youtube struct {
 	baseURL string
 	client  *http.Client
+
+	mu     sync.Mutex
+	recent map[string]recentPage // by request
 }
+
+const (
+	maxRecent    = 100
+	maxRecentAge = 10 * time.Minute
+)
+
+// recentPage is kept for a while, to not request it again when going back and
+// forth.
+type recentPage struct {
+	page page
+	at   time.Time
+}
+
+// errUnexpected is for answers that hint at a change of the API.
+var errUnexpected = errors.New("youtube: unexpected response, ytgo may need an update")
 
 func newYouTube() *youtube {
 	return &youtube{baseURL: youtubeURL, client: &http.Client{Timeout: 15 * time.Second}}
@@ -79,7 +99,11 @@ func (y *youtube) search(ctx context.Context, query, token string) (page, error)
 	if token != "" {
 		return y.call(ctx, "search", map[string]any{"continuation": token})
 	}
-	return y.call(ctx, "search", map[string]any{"query": query, "params": paramsVideosOnly})
+	p, err := y.call(ctx, "search", map[string]any{"query": query, "params": paramsVideosOnly})
+	if errors.Is(err, errUnexpected) {
+		return y.askYTDLP(ctx, fmt.Sprintf("ytsearch%d:%s", ytdlpVideos, query), err)
+	}
+	return p, err
 }
 
 // channelVideos returns the uploads of a channel, newest first.
@@ -89,12 +113,16 @@ func (y *youtube) channelVideos(ctx context.Context, ch channel, token string) (
 		req = map[string]any{"continuation": token}
 	}
 	p, err := y.call(ctx, "browse", req)
+	if errors.Is(err, errUnexpected) && token == "" {
+		p, err = y.askYTDLP(ctx, youtubeURL+"/channel/"+ch.ID+"/videos", err)
+	}
 	for i := range p.videos {
 		p.videos[i].Channel, p.videos[i].ChannelID = ch.Name, ch.ID
 	}
 	return p, err
 }
 
+// call makes a request, unless the answer is still known.
 func (y *youtube) call(ctx context.Context, endpoint string, body map[string]any) (page, error) {
 	body["context"] = map[string]any{"client": map[string]string{
 		"clientName":    "WEB",
@@ -106,6 +134,15 @@ func (y *youtube) call(ctx context.Context, endpoint string, body map[string]any
 	if err != nil {
 		return page{}, err
 	}
+	key := endpoint + string(data)
+	y.mu.Lock()
+	known, ok := y.recent[key]
+	y.mu.Unlock()
+	if ok && time.Since(known.at) < maxRecentAge {
+		known.page.videos = slices.Clone(known.page.videos)
+		return known.page, nil
+	}
+
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, y.baseURL+"/youtubei/v1/"+endpoint+"?prettyPrint=false", bytes.NewReader(data))
 	if err != nil {
 		return page{}, err
@@ -120,12 +157,24 @@ func (y *youtube) call(ctx context.Context, endpoint string, body map[string]any
 
 	var r response
 	if err := json.NewDecoder(resp.Body).Decode(&r); err != nil {
-		return page{}, fmt.Errorf("youtube: decode response: %w", err)
+		if ctx.Err() != nil {
+			return page{}, ctx.Err()
+		}
+		return page{}, fmt.Errorf("%w (%w)", errUnexpected, err)
 	}
 	p := r.page()
 	if _, more := body["continuation"]; !more {
-		return p, r.check(p)
+		if err := r.check(p); err != nil {
+			return p, err
+		}
 	}
+
+	y.mu.Lock()
+	defer y.mu.Unlock()
+	if y.recent == nil || len(y.recent) >= maxRecent {
+		y.recent = make(map[string]recentPage)
+	}
+	y.recent[key] = recentPage{page{videos: slices.Clone(p.videos), next: p.next}, time.Now()}
 	return p, nil
 }
 
@@ -139,7 +188,7 @@ func (r *response) check(p page) error {
 	}
 	noContents := len(r.Contents.Browse.Tabs) == 0 && len(r.Contents.Search.PrimaryContents.SectionListRenderer.Contents) == 0
 	if noContents || len(p.videos) == 0 && p.unknown >= minUnknown {
-		return errors.New("youtube: unexpected response, ytgo may need an update")
+		return errUnexpected
 	}
 	return nil
 }
@@ -158,6 +207,8 @@ func (y *youtube) do(req *http.Request) (*http.Response, error) {
 		return resp, nil
 	case http.StatusNotFound:
 		err = errNotFound
+	case http.StatusBadRequest:
+		err = fmt.Errorf("%w (%s)", errUnexpected, resp.Status)
 	case http.StatusTooManyRequests:
 		err = errRateLimited
 	case http.StatusInternalServerError, http.StatusBadGateway, http.StatusServiceUnavailable:

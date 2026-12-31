@@ -5,6 +5,9 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -121,6 +124,7 @@ func TestUnexpectedResponse(t *testing.T) {
 		{"renamed videos", section(strings.Repeat(unknown+",", 9) + unknown), "unexpected response"},
 		{"missing channel", `{"alerts":[{"alertRenderer":{"text":{"simpleText":"This channel does not exist."}}}]}`, "does not exist"},
 	}
+	t.Setenv("PATH", "") // no yt-dlp to help out
 	for _, tt := range tests {
 		yt, _ := serve(t, http.StatusOK, tt.response)
 		_, err := yt.search(t.Context(), "golang", "")
@@ -131,4 +135,105 @@ func TestUnexpectedResponse(t *testing.T) {
 			t.Errorf("%s, as a later page: %v", tt.name, err)
 		}
 	}
+}
+
+func TestYTDLPHelpsOut(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("needs a shell")
+	}
+	dir := t.TempDir()
+	script := `#!/bin/sh
+echo '{"id":"yyUHQIec83I","title":"Tutorial","channel":null,"uploader":"Nana","channel_id":"UC123","duration":62.0,"view_count":1000,"thumbnails":[{"url":"large"}]}'
+echo '{"id":"446E-r0rXHI","title":"Other","channel":null,"duration":null,"view_count":null}'
+`
+	if err := os.WriteFile(filepath.Join(dir, "yt-dlp"), []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
+	for _, status := range []int{http.StatusOK, http.StatusBadRequest} {
+		yt, _ := serve(t, status, `{"contents":{"newResults":{}}}`)
+		p, err := yt.search(t.Context(), "golang", "")
+		want := []video{
+			{ID: "yyUHQIec83I", Title: "Tutorial", Channel: "Nana", ChannelID: "UC123", Duration: "1:02", Views: "1,000 views", Thumbnail: "large"},
+			{ID: "446E-r0rXHI", Title: "Other"},
+		}
+		if err != nil || !slices.Equal(p.videos, want) {
+			t.Errorf("got %+v, %v, want %+v", p.videos, err, want)
+		}
+		p, err = yt.channelVideos(t.Context(), channel{ID: "UC5", Name: "Five"}, "")
+		if err != nil || len(p.videos) != 2 || p.videos[1].Channel != "Five" || p.videos[1].ChannelID != "UC5" {
+			t.Errorf("channel: got %+v, %v", p.videos, err)
+		}
+	}
+}
+
+func TestRecentPages(t *testing.T) {
+	yt, request := serve(t, http.StatusOK, searchResponse)
+	for i := range 3 {
+		*request = nil
+		p, err := yt.search(t.Context(), "golang", "")
+		if err != nil || len(p.videos) != 1 || p.next != "more" {
+			t.Fatalf("got %+v, %v", p, err)
+		}
+		if p.videos[0].Title != "Golang Tutorial" {
+			t.Errorf("got %+v", p.videos)
+		}
+		p.videos[0].Title = "changed" // must not affect the next time
+		if asked := *request != nil; asked != (i == 0) {
+			t.Errorf("search %d: request made: %v", i+1, asked)
+		}
+	}
+	if yt.search(t.Context(), "rust", ""); *request == nil {
+		t.Error("no request for another search")
+	}
+}
+
+// TestLive checks against the real YouTube whether it still works as expected.
+// It only runs with YTGO_LIVE=1.
+func TestLive(t *testing.T) {
+	if os.Getenv("YTGO_LIVE") == "" {
+		t.Skip("YTGO_LIVE is not set")
+	}
+	ch := channel{ID: "UCsBjURrPoezykLs9EqgamOA", Name: "Fireship"}
+	yt := newYouTube()
+	complete := func(t *testing.T, videos []video, err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(videos) < 10 {
+			t.Fatalf("only %d videos", len(videos))
+		}
+		for _, v := range videos[:5] {
+			if v.Title == "" || v.Channel == "" || v.ChannelID == "" || v.Views == "" {
+				t.Errorf("incomplete: %+v", v)
+			}
+		}
+	}
+	t.Run("search", func(t *testing.T) {
+		t.Setenv("PATH", "")
+		p, err := yt.search(t.Context(), "golang", "")
+		complete(t, p.videos, err)
+		p, err = yt.search(t.Context(), "golang", p.next)
+		complete(t, p.videos, err)
+	})
+	t.Run("channel", func(t *testing.T) {
+		t.Setenv("PATH", "")
+		p, err := yt.channelVideos(t.Context(), ch, "")
+		complete(t, p.videos, err)
+		p, err = yt.channelVideos(t.Context(), ch, p.next)
+		complete(t, p.videos, err)
+	})
+	t.Run("feed", func(t *testing.T) {
+		videos, err := yt.rss(t.Context(), "channel_id="+ch.ID, true)
+		complete(t, videos, err)
+	})
+	t.Run("feed without shorts", func(t *testing.T) {
+		videos, err := yt.rss(t.Context(), "playlist_id=UULF"+ch.ID[2:], true)
+		complete(t, videos, err)
+	})
+	t.Run("yt-dlp", func(t *testing.T) {
+		p, err := yt.askYTDLP(t.Context(), "ytsearch10:golang", errUnexpected)
+		complete(t, p.videos, err)
+	})
 }
