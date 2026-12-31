@@ -165,7 +165,7 @@ func (l *library) removeFromPlaylist(name, id string) error {
 	})
 }
 
-type mergeStats struct{ subscriptions, history, playlists, playlistVideos int }
+type mergeStats struct{ subscriptions, tags, history, playlists, playlistVideos int }
 
 // merge adds what d has and l does not.
 func (l *library) merge(d freetubeData) (mergeStats, error) {
@@ -173,8 +173,15 @@ func (l *library) merge(d freetubeData) (mergeStats, error) {
 	err := l.update(func() {
 		for _, ch := range d.subscriptions {
 			if !l.isSubscribed(ch.ID) {
-				l.Subscriptions = append(l.Subscriptions, ch)
+				l.Subscriptions = append(l.Subscriptions, channel{ID: ch.ID, Name: ch.Name})
 				added.subscriptions++
+			}
+			sub := l.subscription(ch.ID)
+			for _, tag := range ch.Tags {
+				if !slices.Contains(sub.Tags, tag) {
+					sub.Tags = append(sub.Tags, tag)
+					added.tags++
+				}
 			}
 		}
 
@@ -231,8 +238,46 @@ func (l *library) setSubscribed(ch channel, subscribed bool) error {
 	})
 }
 
-func (l *library) isSubscribed(channelID string) bool {
-	return slices.ContainsFunc(l.Subscriptions, func(ch channel) bool { return ch.ID == channelID })
+// subscription returns the subscribed channel with the given ID, or nil.
+func (l *library) subscription(channelID string) *channel {
+	for i := range l.Subscriptions {
+		if l.Subscriptions[i].ID == channelID {
+			return &l.Subscriptions[i]
+		}
+	}
+	return nil
+}
+
+func (l *library) isSubscribed(channelID string) bool { return l.subscription(channelID) != nil }
+
+// tags returns the tags in use, sorted.
+func (l *library) tags() []string {
+	var tags []string
+	for _, ch := range l.Subscriptions {
+		tags = append(tags, ch.Tags...)
+	}
+	slices.Sort(tags)
+	return slices.Compact(tags)
+}
+
+// addTag tags a channel, subscribing to it if necessary.
+func (l *library) addTag(ch channel, tag string) error {
+	return l.update(func() {
+		if !l.isSubscribed(ch.ID) {
+			l.Subscriptions = append(l.Subscriptions, channel{ID: ch.ID, Name: ch.Name})
+		}
+		if sub := l.subscription(ch.ID); !slices.Contains(sub.Tags, tag) {
+			sub.Tags = append(sub.Tags, tag)
+		}
+	})
+}
+
+func (l *library) removeTag(channelID, tag string) error {
+	return l.update(func() {
+		if sub := l.subscription(channelID); sub != nil {
+			sub.Tags = slices.DeleteFunc(sub.Tags, func(t string) bool { return t == tag })
+		}
+	})
 }
 
 func (l *library) isWatched(id string) bool {

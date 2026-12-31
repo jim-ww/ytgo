@@ -37,8 +37,11 @@ type app struct {
 	recalled int    // position in the past searches, 0 being draft
 	draft    string // what was typed before recalling a search
 
-	feedSort  string
-	feedStale bool // needs loading when its tab is opened
+	feed         []video // of all subscriptions, of which their tab shows those with feedTag
+	feedTag      string  // empty for all
+	feedUntagged bool    // show the channels without tags instead
+	feedSort     string
+	feedStale    bool // needs loading when its tab is opened
 
 	picker   *picker // shown instead of the tab, if any
 	typing   bool    // keys go to the input of tab
@@ -283,10 +286,16 @@ func (a *app) handleListKey(key string) {
 			a.pickChannel()
 		}
 	case "s":
-		if a.tab == a.channel {
-			a.toggleSubscription(a.opened)
-		} else if v, ok := l.current(); ok {
-			a.toggleSubscription(channel{v.ChannelID, v.Channel})
+		if ch, ok := a.currentChannel(); ok {
+			a.toggleSubscription(ch)
+		}
+	case "t":
+		if ch, ok := a.currentChannel(); ok {
+			a.pickTagsFor(ch)
+		}
+	case "T":
+		if a.tab == a.subscriptions {
+			a.pickFeedTag()
 		}
 	case "R":
 		if a.tab == a.playlist {
@@ -304,7 +313,7 @@ func (a *app) handleListKey(key string) {
 		if a.tab == a.subscriptions {
 			i := slices.Index(feedOrders, a.feedSort)
 			a.feedSort = feedOrders[(i+1)%len(feedOrders)]
-			a.showFeed(l.all)
+			a.showFeed(a.feed)
 			a.moveTo(0)
 		}
 	default:
@@ -341,7 +350,7 @@ func (a *app) handleVideoKey(key string, v video) {
 		}
 		a.refreshLibrary()
 	case "c":
-		a.openChannel(channel{v.ChannelID, v.Channel})
+		a.openChannel(channel{ID: v.ChannelID, Name: v.Channel})
 	case "y":
 		a.screen.SetClipboard([]byte(v.url()))
 		a.status = "Copied " + v.url()
@@ -449,7 +458,7 @@ func (a *app) submitSearch() {
 }
 
 func (a *app) openChannel(ch channel) {
-	if a.tab == a.channel && ch == a.opened {
+	if a.tab == a.channel && ch.ID == a.opened.ID {
 		return
 	}
 	if ch.ID == "" {
@@ -479,7 +488,7 @@ func (a *app) pickChannel() {
 	}
 	var choices []choice
 	for _, ch := range a.library.Subscriptions {
-		choices = append(choices, choice{ch.Name, "", func() { a.openChannel(ch) }})
+		choices = append(choices, choice{ch.Name, strings.Join(ch.Tags, ", "), func() { a.openChannel(ch) }})
 	}
 	slices.SortStableFunc(choices, func(a, b choice) int {
 		return strings.Compare(strings.ToLower(a.name), strings.ToLower(b.name))
@@ -600,11 +609,89 @@ func (a *app) showPlaylist(name string) {
 	a.playlist.setVideos(*videos)
 }
 
-func (a *app) toggleSubscription(ch channel) {
-	if ch.ID == "" {
-		a.status = "This video has no channel to subscribe to"
-		return
+// currentChannel returns the open channel or that of the selected video. It
+// reports to the user if the video does not tell.
+func (a *app) currentChannel() (channel, bool) {
+	if a.tab == a.channel {
+		return a.opened, true
 	}
+	v, ok := a.tab.current()
+	if ok && v.ChannelID == "" {
+		a.status = "The channel of this video is unknown"
+		return channel{}, false
+	}
+	return channel{ID: v.ChannelID, Name: v.Channel}, ok
+}
+
+// pickTagsFor offers the tags to add to ch, or to remove from it.
+func (a *app) pickTagsFor(ch channel) {
+	title := "Tag " + ch.Name + ", or type a new tag"
+	var current []string
+	if sub := a.library.subscription(ch.ID); sub != nil {
+		current = sub.Tags
+	} else {
+		title = "Subscribe to " + ch.Name + " with a tag, or type a new one"
+	}
+	add := func(tag string) {
+		isNew := !a.library.isSubscribed(ch.ID)
+		if a.report(a.library.addTag(ch, tag)) {
+			a.status = "Tagged " + ch.Name + " as " + tag
+			if isNew {
+				a.status = "Subscribed to " + ch.Name + ", tagged as " + tag
+				a.feedStale = true
+			}
+		}
+		a.showFeed(a.feed)
+	}
+	remove := func(tag string) {
+		if a.report(a.library.removeTag(ch.ID, tag)) {
+			a.status = ch.Name + " is no longer tagged as " + tag
+		}
+		a.showFeed(a.feed)
+	}
+	var choices []choice
+	for _, tag := range a.library.tags() {
+		c := choice{tag, "", func() { add(tag) }}
+		if slices.Contains(current, tag) {
+			c = choice{tag, "✓ added, select to remove", func() { remove(tag) }}
+		}
+		choices = append(choices, c)
+	}
+	a.picker = newPicker(title, choices)
+	a.picker.createLabel = "New tag: "
+	a.picker.create = add
+}
+
+// pickFeedTag offers the tags to narrow the subscription feed down to.
+func (a *app) pickFeedTag() {
+	show := func(tag string, untagged bool) func() {
+		return func() {
+			a.feedTag, a.feedUntagged = tag, untagged
+			a.showFeed(a.feed)
+			a.moveTo(0)
+		}
+	}
+	channels := make(map[string]int) // by tag
+	untagged := 0
+	for _, ch := range a.library.Subscriptions {
+		for _, tag := range ch.Tags {
+			channels[tag]++
+		}
+		if len(ch.Tags) == 0 {
+			untagged++
+		}
+	}
+	count := func(n int) string { return fmt.Sprintf("(%d)", n) }
+
+	choices := []choice{{"All", count(len(a.library.Subscriptions)), show("", false)}}
+	for _, tag := range a.library.tags() {
+		choices = append(choices, choice{tag, count(channels[tag]), show(tag, false)})
+	}
+	choices = append(choices, choice{"Untagged", count(untagged), show("", true)})
+	a.picker = newPicker("Show channels tagged", choices)
+}
+
+func (a *app) toggleSubscription(ch channel) {
 	subscribe := !a.library.isSubscribed(ch.ID)
 	if !a.report(a.library.setSubscribed(ch, subscribe)) {
 		return
@@ -615,16 +702,48 @@ func (a *app) toggleSubscription(ch channel) {
 		return
 	}
 	a.status = "Unsubscribed from " + ch.Name
-	a.subscriptions.setVideos(withoutChannel(a.subscriptions.all, ch.ID))
+	a.showFeed(withoutChannel(a.feed, ch.ID))
 }
 
-// showFeed lists videos in the chosen order. The selection stays on its video,
-// unless it is at the top.
+// showFeed makes videos the feed and lists those with the chosen tag in the
+// chosen order. The selection stays on its video, unless it is at the top.
 func (a *app) showFeed(videos []video) {
 	l := a.subscriptions
 	current, _ := l.current()
 	sortFeed(videos, a.feedSort)
-	l.setVideos(videos)
+	a.feed = videos
+
+	if a.feedTag != "" && !slices.Contains(a.library.tags(), a.feedTag) {
+		a.feedTag = "" // no longer in use
+	}
+	l.name = "Subscriptions"
+	if len(a.library.Subscriptions) > 0 {
+		l.empty = "No videos to show"
+	}
+	switch {
+	case a.feedUntagged:
+		l.name += ": untagged"
+	case a.feedTag != "":
+		l.name += ": " + a.feedTag
+	}
+	shown := make(map[string]bool) // by channel ID
+	for _, ch := range a.library.Subscriptions {
+		switch {
+		case a.feedUntagged:
+			shown[ch.ID] = len(ch.Tags) == 0
+		case a.feedTag != "":
+			shown[ch.ID] = slices.Contains(ch.Tags, a.feedTag)
+		default:
+			shown[ch.ID] = true
+		}
+	}
+	var visible []video
+	for _, v := range videos {
+		if shown[v.ChannelID] {
+			visible = append(visible, v)
+		}
+	}
+	l.setVideos(visible)
 	if l.selected > 0 {
 		l.moveTo(slices.IndexFunc(l.visible, func(v video) bool { return v.ID == current.ID }))
 	}
@@ -657,7 +776,7 @@ func (a *app) loadFeed() {
 			return
 		}
 		if a.library.isSubscribed(ch.ID) { // still
-			a.showFeed(append(withoutChannel(l.all, ch.ID), videos...))
+			a.showFeed(append(withoutChannel(a.feed, ch.ID), videos...))
 		}
 	}
 	finish := func() {

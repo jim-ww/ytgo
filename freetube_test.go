@@ -31,9 +31,9 @@ func TestImportFreetube(t *testing.T) {
 
 		var names []string
 		for _, ch := range lib.Subscriptions {
-			names = append(names, ch.Name)
+			names = append(names, ch.Name+"["+strings.Join(ch.Tags, ",")+"]")
 		}
-		if got := strings.Join(names, ","); got != "Mine,TechWorld with Nana,Go" {
+		if got := strings.Join(names, ","); got != "Mine[Dev],TechWorld with Nana[],Go[Dev]" {
 			t.Errorf("subscriptions = %s", got)
 		}
 
@@ -87,5 +87,17 @@ func TestFormatDuration(t *testing.T) {
 		if got := formatDuration(seconds); got != want {
 			t.Errorf("formatDuration(%d) = %q, want %q", seconds, got, want)
 		}
+	}
+}
+
+func TestReadOldFreetubeSubscriptions(t *testing.T) {
+	const old = `{"channelId":"UCsBjURrPoezykLs9EqgamOA","channelName":"Fireship","channelThumbnail":"x",` +
+		`"profile":[{"value":"All Channels"},{"value":"Dev"}],"_id":"1"}`
+	var d freetubeData
+	if found, err := d.readFreetube(strings.NewReader(old)); err != nil || !found {
+		t.Fatalf("got %v, %v", found, err)
+	}
+	if len(d.subscriptions) != 1 || d.subscriptions[0].Name != "Fireship" || strings.Join(d.subscriptions[0].Tags, ",") != "Dev" {
+		t.Errorf("subscriptions = %+v", d.subscriptions)
 	}
 }

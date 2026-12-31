@@ -45,8 +45,9 @@ func (v video) age() string {
 }
 
 type channel struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
+	ID   string   `json:"id"`
+	Name string   `json:"name"`
+	Tags []string `json:"tags,omitempty"` // of a subscription
 }
 
 // page is one batch of results. next continues the listing and is empty on

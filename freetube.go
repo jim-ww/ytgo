@@ -31,6 +31,7 @@ type freetubeRecord struct {
 	Deleted bool   `json:"$$deleted"`
 
 	// Profiles
+	Name          string `json:"name"`
 	Subscriptions []struct {
 		ID   string `json:"id"`
 		Name string `json:"name"`
@@ -39,6 +40,9 @@ type freetubeRecord struct {
 	// Subscriptions before profiles were introduced
 	ChannelID   string `json:"channelId"`
 	ChannelName string `json:"channelName"`
+	Profiles    []struct {
+		Name string `json:"value"`
+	} `json:"profile"`
 
 	// Playlists
 	PlaylistName string          `json:"playlistName"`
@@ -128,10 +132,14 @@ func (d *freetubeData) readFreetube(r io.Reader) (bool, error) {
 			d.history = append(d.history, p.videos...)
 		case rec.Subscriptions != nil:
 			for _, s := range rec.Subscriptions {
-				d.addSubscription(s.ID, s.Name)
+				d.addSubscription(s.ID, s.Name, rec.Name)
 			}
 		case rec.ChannelID != "":
-			d.addSubscription(rec.ChannelID, rec.ChannelName)
+			var profiles []string
+			for _, p := range rec.Profiles {
+				profiles = append(profiles, p.Name)
+			}
+			d.addSubscription(rec.ChannelID, rec.ChannelName, profiles...)
 		default:
 			continue
 		}
@@ -140,10 +148,14 @@ func (d *freetubeData) readFreetube(r io.Reader) (bool, error) {
 	return found, nil
 }
 
-func (d *freetubeData) addSubscription(id, name string) {
-	if channelID.MatchString(id) {
-		d.subscriptions = append(d.subscriptions, channel{ID: id, Name: cmp.Or(name, id)})
+// addSubscription adds a channel, with the profiles it is in as tags.
+func (d *freetubeData) addSubscription(id, name string, profiles ...string) {
+	if !channelID.MatchString(id) {
+		return
 	}
+	// The main profile holds all channels.
+	tags := slices.DeleteFunc(slices.Clone(profiles), func(p string) bool { return p == "" || p == "All Channels" })
+	d.subscriptions = append(d.subscriptions, channel{ID: id, Name: cmp.Or(name, id), Tags: tags})
 }
 
 // freetubeRecords decodes a sequence of JSON objects, or an array of them as
@@ -214,7 +226,7 @@ func importFreetube(w io.Writer, lib *library, paths []string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(w, "New subscriptions: %d\nNew videos in history: %d\nNew playlists: %d\nNew videos in playlists: %d\n",
-		added.subscriptions, added.history, added.playlists, added.playlistVideos)
+	fmt.Fprintf(w, "New subscriptions: %d\nNew tags on channels: %d\nNew videos in history: %d\nNew playlists: %d\nNew videos in playlists: %d\n",
+		added.subscriptions, added.tags, added.history, added.playlists, added.playlistVideos)
 	return nil
 }

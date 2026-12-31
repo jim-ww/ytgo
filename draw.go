@@ -42,6 +42,8 @@ var helpKeys = [][2]string{
 	{"s", "subscribe to channel, or unsubscribe"},
 	{"o", "open a subscribed channel, or another playlist"},
 	{"R D", "rename, delete the open playlist"},
+	{"t", "tag channel"},
+	{"T", "choose which tag subscriptions show"},
 	{"S r", "sort, refresh subscriptions"},
 	{"y", "copy link"},
 	{"d", "remove from history or playlist"},
@@ -271,8 +273,8 @@ func (a *app) drawPreview(lay layout, v video) thumbnail {
 		y++
 	}
 	name := v.Channel
-	if a.library.isSubscribed(v.ChannelID) {
-		name += " (subscribed)"
+	if sub := a.library.subscription(v.ChannelID); sub != nil {
+		name += " (" + joinNonEmpty(": ", "subscribed", strings.Join(sub.Tags, ", ")) + ")"
 	}
 	for _, s := range []string{name, v.Duration, v.Views, v.age()} {
 		if s != "" && y < bottom {
@@ -315,7 +317,7 @@ func (a *app) drawStatus(lay layout) {
 }
 
 func (a *app) drawHints(lay layout) {
-	hints := [][2]string{{"enter", "play"}, {"/", "search"}, {"?", "help"}, {"q", "quit"}, {"y", "copy link"}, {"a", "audio"}, {"w", "watch later"}, {"p", "add to playlist"}, {"c", "channel"}, {"s", "subscribe"}, {"o", "open channel"}}
+	hints := [][2]string{{"enter", "play"}, {"/", "search"}, {"?", "help"}, {"q", "quit"}, {"y", "copy link"}, {"a", "audio"}, {"w", "watch later"}, {"p", "add to playlist"}, {"c", "channel"}, {"s", "subscribe"}, {"t", "tag channel"}, {"o", "open channel"}}
 	switch {
 	case a.picker != nil:
 		hints = [][2]string{{"enter", "select"}, {"↑ ↓", "move"}, {"esc", "close"}}
@@ -327,7 +329,7 @@ func (a *app) drawHints(lay layout) {
 	case a.typing:
 		hints = [][2]string{{"enter", "keep filter"}, {"esc", "clear"}, {"ctrl+c", "quit"}}
 	case a.tab == a.subscriptions:
-		hints = slices.Insert(hints, 1, [2]string{"S", "sort"}, [2]string{"r", "refresh"})
+		hints = slices.Insert(hints, 1, [2]string{"T", "tags"}, [2]string{"S", "sort"}, [2]string{"r", "refresh"})
 	case a.tab == a.playlist:
 		hints = slices.Insert(hints[:len(hints)-1], 1, [2]string{"o", "playlists"}, [2]string{"d", "remove"}, [2]string{"R", "rename"}, [2]string{"D", "delete"})
 	}
