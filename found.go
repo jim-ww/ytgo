@@ -54,13 +54,20 @@ func (v video) channel() channel {
 // cycleSearchKind searches for the next kind, with the same query if there has
 // been one.
 func (a *app) cycleSearchKind() {
-	a.searchKind = a.searchKind.next()
-	a.search.name = "Search"
-	if a.searchKind != kindVideo {
-		a.search.name += ": " + a.searchKind.String()
-	}
+	a.setSearchKind(a.searchKind.next())
 	if a.query != "" {
 		a.runSearch()
+	} else {
+		a.search.empty = searchHelp
+		a.search.reset(nil)
+	}
+}
+
+func (a *app) setSearchKind(k kind) {
+	a.searchKind = k
+	a.search.name = "Search"
+	if k != kindVideo {
+		a.search.name += ": " + k.String()
 	}
 }
 

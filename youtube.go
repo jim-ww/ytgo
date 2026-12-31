@@ -142,6 +142,46 @@ func (y *youtube) search(ctx context.Context, query string, k kind, token string
 	return p, err
 }
 
+// video returns a page with only the given video.
+func (y *youtube) video(ctx context.Context, id string) (page, error) {
+	var r struct {
+		Status struct {
+			Reason string `json:"reason"`
+		} `json:"playabilityStatus"`
+		Details struct {
+			ID        string `json:"videoId"`
+			Title     string `json:"title"`
+			Seconds   int64  `json:"lengthSeconds,string"`
+			ChannelID string `json:"channelId"`
+			Author    string `json:"author"`
+			Views     int64  `json:"viewCount,string"`
+		} `json:"videoDetails"`
+		Microformat struct {
+			Renderer struct {
+				Published time.Time `json:"publishDate"`
+			} `json:"playerMicroformatRenderer"`
+		} `json:"microformat"`
+	}
+	err := y.post(ctx, "player", map[string]any{"videoId": id}, &r)
+	if errors.Is(err, errOffline) || ctx.Err() != nil {
+		return page{}, err
+	}
+	if d := r.Details; err == nil && d.ID == id && d.Title != "" {
+		return page{videos: []video{{
+			ID: id, Title: d.Title, Channel: d.Author, ChannelID: d.ChannelID,
+			Duration: formatDuration(d.Seconds), Views: formatViews(d.Views), PublishedAt: r.Microformat.Renderer.Published.UTC(),
+		}}}, nil
+	}
+	title, channel, infoErr := y.info(ctx, id)
+	switch {
+	case infoErr == nil:
+		return page{videos: []video{{ID: id, Title: title, Channel: channel}}}, nil
+	case r.Status.Reason != "":
+		return page{}, fmt.Errorf("youtube: %s", r.Status.Reason)
+	}
+	return page{}, infoErr
+}
+
 // channelVideos returns the uploads of a channel, newest first. If its page does
 // not load, it gets them in another way.
 func (y *youtube) channelVideos(ctx context.Context, ch channel, token string) (page, error) {
@@ -240,32 +280,9 @@ func (y *youtube) call(ctx context.Context, endpoint string, body map[string]any
 	if p, ok := y.remembered(endpoint, body); ok {
 		return p, nil
 	}
-	data, err := json.Marshal(withContext(body))
-	if err != nil {
-		return page{}, err
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, y.baseURL+"/youtubei/v1/"+endpoint+"?prettyPrint=false", bytes.NewReader(data))
-	if err != nil {
-		return page{}, err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Origin", youtubeURL)
-	req.Header.Set("Referer", youtubeURL+"/")
-	req.Header.Set("X-YouTube-Client-Name", "1") // WEB
-	req.Header.Set("X-YouTube-Client-Version", clientVersion)
-
-	resp, err := y.do(req)
-	if err != nil {
-		return page{}, err
-	}
-	defer resp.Body.Close()
-
 	var r response
-	if err := json.NewDecoder(resp.Body).Decode(&r); err != nil {
-		if ctx.Err() != nil {
-			return page{}, ctx.Err()
-		}
-		return page{}, fmt.Errorf("%w (%w)", errUnexpected, err)
+	if err := y.post(ctx, endpoint, body, &r); err != nil {
+		return page{}, err
 	}
 	p := r.page()
 	setDates(p.videos, time.Now())
@@ -277,6 +294,36 @@ func (y *youtube) call(ctx context.Context, endpoint string, body map[string]any
 
 	y.remember(endpoint, body, p)
 	return p, nil
+}
+
+// post makes a request and decodes the answer into result.
+func (y *youtube) post(ctx context.Context, endpoint string, body map[string]any, result any) error {
+	data, err := json.Marshal(withContext(body))
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, y.baseURL+"/youtubei/v1/"+endpoint+"?prettyPrint=false", bytes.NewReader(data))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Origin", youtubeURL)
+	req.Header.Set("Referer", youtubeURL+"/")
+	req.Header.Set("X-YouTube-Client-Name", "1") // WEB
+	req.Header.Set("X-YouTube-Client-Version", clientVersion)
+
+	resp, err := y.do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if err := json.NewDecoder(resp.Body).Decode(result); err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return fmt.Errorf("%w (%w)", errUnexpected, err)
+	}
+	return nil
 }
 
 // withContext returns body along with what every request has to tell.

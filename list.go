@@ -11,6 +11,7 @@ type list struct {
 	name  string
 	input input
 	empty string // shown when there are no videos
+	error string // the same, if loading them failed
 
 	all      []video
 	visible  []video // the part of all that matches filter

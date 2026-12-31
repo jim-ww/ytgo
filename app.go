@@ -13,6 +13,8 @@ import (
 
 const doubleClick = 400 * time.Millisecond
 
+const searchHelp = "Press / to search YouTube"
+
 // app is the user interface. All of its state belongs to the goroutine
 // executing run; background work reports back through post.
 type app struct {
@@ -39,7 +41,7 @@ type app struct {
 	previous      *list // tab to return to from channel
 
 	searchKind kind
-	query      string // searched for last
+	query      string // searched for last, "" if that was a link
 
 	recalled int    // position in the past searches, 0 being draft
 	draft    string // what was typed before recalling a search
@@ -71,7 +73,7 @@ func newApp(cfg config, lib *library) *app {
 		library:       lib,
 		youtube:       newYouTube(cfg),
 		updates:       make(chan func()),
-		search:        &list{name: "Search", empty: "Press / to search YouTube"},
+		search:        &list{name: "Search", empty: searchHelp},
 		playlists:     &list{name: "Playlists"},
 		playlist:      &list{},
 		online:        &list{},
@@ -538,17 +540,33 @@ func (a *app) submitSearch() {
 	if a.cfg.SearchHistory {
 		a.report(a.library.addSearch(query))
 	}
-	if id, videoID := parsePlaylistLink(query); id != "" {
-		a.openOnline(id, "Playlist", videoID)
+	switch playlist, video := parseLink(query); {
+	case playlist != "":
+		a.openOnline(playlist, "Playlist", video)
+		return
+	case video != "":
+		a.showVideo(video)
 		return
 	}
 	a.query = query
 	a.runSearch()
 }
 
+// showVideo makes the given video the only search result.
+func (a *app) showVideo(id string) {
+	a.query = ""
+	a.setSearchKind(kindVideo)
+	a.search.error = "This video cannot be loaded, press r to try again"
+	a.search.reset(func(ctx context.Context, _ string) (page, error) {
+		return a.youtube.video(ctx, id)
+	})
+	a.loadMore(a.search)
+}
+
 func (a *app) runSearch() {
 	query, k := a.query, a.searchKind
 	a.search.empty = fmt.Sprintf("No %s found for %q", k, query)
+	a.search.error = "Search does not work right now, press r to try again. The other tabs still do."
 	a.search.reset(func(ctx context.Context, token string) (page, error) {
 		return a.youtube.search(ctx, query, k, token)
 	})
@@ -560,6 +578,7 @@ func (a *app) runSearch() {
 func (a *app) openOnline(id, name, videoID string) {
 	l := a.online
 	l.name, l.empty = name, "This playlist is empty"
+	l.error = "This playlist cannot be loaded right now, press r to try again"
 	l.input.set("")
 	l.filter = ""
 	l.reset(func(ctx context.Context, token string) (page, error) {
@@ -585,7 +604,7 @@ func (a *app) openChannel(ch channel) {
 		a.previous = a.tab
 	}
 	a.opened = ch
-	a.channel = &list{name: ch.Name, empty: "No videos found"}
+	a.channel = &list{name: ch.Name, empty: "No videos found", error: "This channel cannot be loaded right now, press r to try again"}
 	a.channel.reset(func(ctx context.Context, token string) (page, error) {
 		return a.youtube.channelVideos(ctx, ch, token)
 	})
@@ -634,13 +653,7 @@ func (a *app) loadMore(l *list) {
 				a.report(err)
 				l.failed = true
 				if len(l.all) == 0 {
-					l.empty = "This channel cannot be loaded right now, press r to try again"
-					switch l {
-					case a.search:
-						l.empty = "Search does not work right now, press r to try again. The other tabs still do."
-					case a.online:
-						l.empty = "This playlist cannot be loaded right now, press r to try again"
-					}
+					l.empty = l.error
 				}
 				return
 			}

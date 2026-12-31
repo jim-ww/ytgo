@@ -41,7 +41,7 @@ Press `?` for all keys. The most important ones:
 
 | Key | Action |
 | --- | --- |
-| `/` | search or open the link of a playlist, or filter the list in other tabs |
+| `/` | search or open the link of a video or playlist, or filter the list in other tabs |
 | `f`, `ctrl+t` | search for videos, playlists or channels |
 | `enter`, `a` | play video, play audio only |
 | `v` | play in another quality, once |

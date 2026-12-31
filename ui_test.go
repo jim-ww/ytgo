@@ -152,9 +152,18 @@ func fakeYouTube(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var req struct{ Query, Params, Continuation, BrowseID string }
+	var req struct{ Query, Params, Continuation, BrowseID, VideoID string }
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Query == "broken" || req.BrowseID == "UCbroken" {
 		w.WriteHeader(http.StatusTeapot)
+		return
+	}
+	if req.VideoID != "" {
+		if v := testVideo(3); req.VideoID == v.ID {
+			fmt.Fprintf(w, `{"videoDetails":{"videoId":%q,"title":%q,"lengthSeconds":"62","channelId":%q,"author":%q,"viewCount":"1000"},
+				"microformat":{"playerMicroformatRenderer":{"publishDate":"2020-01-27T04:41:12-08:00"}}}`, v.ID, v.Title, v.ChannelID, v.Channel)
+		} else {
+			io.WriteString(w, `{"videoDetails":{}}`)
+		}
 		return
 	}
 	from, to, items := 1, 20, []string{}
@@ -380,6 +389,19 @@ func TestUISearchKinds(t *testing.T) {
 	u.press("f")
 	u.expect("▌ Video number 1", "enter play")
 	u.refuse("Search: ")
+}
+
+func TestUIVideoLink(t *testing.T) {
+	u := newUI(t, 120, 20)
+	u.press("/", "ctrl+t", "https://youtu.be/"+testVideo(3).ID, "enter")
+	u.expect("1 Search  ", "▌ Video number 3", "Channel 1 · 1:02 · 1,000 views · ", "1/1", "enter play")
+	u.press("/", "ctrl+u", "youtube.com/shorts/"+testVideo(99).ID, "enter") // without details
+	u.expect("▌ New title", "New name", "1/1")
+	u.press("f")
+	u.expect("1 Search: playlists", "Press / to search YouTube")
+
+	u.press("/", "ctrl+u", "https://youtu.be/"+failingVideo, "enter")
+	u.expect("no longer on YouTube", "This video cannot be loaded", "r try again")
 }
 
 func TestUIPlaylistLink(t *testing.T) {

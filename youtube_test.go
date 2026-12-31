@@ -370,6 +370,20 @@ func TestLive(t *testing.T) {
 		p, err = yt.channelVideos(t.Context(), ch, p.next)
 		complete(t, p.videos, err)
 	})
+	t.Run("video", func(t *testing.T) {
+		t.Setenv("PATH", "")
+		for _, id := range []string{"LnG6icGIm0o", "446E-r0rXHI", "dQw4w9WgXcQ", "jNQXAC9IVRw"} {
+			p, err := yt.video(t.Context(), id)
+			if err != nil || ids(p.videos) != id || p.videos[0].Title == "" || p.videos[0].Duration == "" || p.videos[0].ChannelID == "" || p.videos[0].PublishedAt.IsZero() {
+				t.Errorf("%s: got %+v, %v", id, p, err)
+			}
+		}
+		if p, err := yt.video(t.Context(), "aaaaaaaaaaa"); err == nil {
+			t.Errorf("missing video: got %+v", p)
+		} else {
+			t.Log(err)
+		}
+	})
 	t.Run("playlist", func(t *testing.T) {
 		path := os.Getenv("PATH")
 		t.Setenv("PATH", "")
