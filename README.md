@@ -51,6 +51,7 @@ Press `?` for all keys. The most important ones:
 | `s` | subscribe to the channel |
 | `w`, `p` | add to watch later, to a playlist |
 | `esc` | close the channel or playlist |
+| `S` | sort subscriptions, history or playlist |
 | `c` | open the channel |
 
 ### Import from FreeTube
@@ -85,7 +86,7 @@ Optional, in `~/.config/ytgo/config.json`:
 | `resume` | `true` | continue videos where they were stopped |
 | `search_history` | `true` | remember searches |
 | `videos_per_channel` | `15` | videos of each channel in the feed, up to 15 |
-| `feed_sort` | `newest` | `newest`, `views` or `channel` |
+| `feed_sort` | `newest` | `newest`, `oldest`, `views` or `channel`, until you choose another with `S` |
 | `hide_watched` | `false` | hide watched videos in the feed |
 | `cookies_from_browser` | | browser to take cookies from, e.g. for age-restricted videos |
 | `cookies_file` | | the same, from a cookie file |

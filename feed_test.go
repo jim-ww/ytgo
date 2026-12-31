@@ -58,7 +58,7 @@ func TestFeed(t *testing.T) {
 	if !slices.Equal(failed, []string{"UCgone"}) {
 		t.Errorf("failed = %v, want only UCgone", failed)
 	}
-	sortFeed(videos, "newest")
+	sortVideos(videos, "newest")
 	if got := ids(videos); got != "aaaaaaaaaaa"+"ddddddddddd"+"bbbbbbbbbbb" {
 		t.Errorf("videos = %q", got)
 	}
@@ -68,21 +68,6 @@ func TestFeed(t *testing.T) {
 	}
 	if videos[0] != want || !want.PublishedAt.Equal(time.Date(2026, 12, 22, 20, 12, 56, 0, time.UTC)) {
 		t.Errorf("video = %+v, want %+v", videos[0], want)
-	}
-}
-
-func TestSortFeed(t *testing.T) {
-	day := func(n int) time.Time { return time.Date(2026, 1, n, 0, 0, 0, 0, time.UTC) }
-	videos := []video{
-		{ID: "a", Channel: "x", Views: "1,000 views", PublishedAt: day(1)},
-		{ID: "b", Channel: "Y", Views: "999 views", PublishedAt: day(3)},
-		{ID: "c", Channel: "X", Views: "20,000 views", PublishedAt: day(2)},
-	}
-	for order, want := range map[string]string{"newest": "bca", "views": "cab", "channel": "cab"} {
-		sortFeed(videos, order)
-		if got := ids(videos); got != want {
-			t.Errorf("%s: got %q, want %q", order, got, want)
-		}
 	}
 }
 

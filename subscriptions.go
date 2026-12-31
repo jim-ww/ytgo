@@ -31,7 +31,7 @@ func (a *app) toggleSubscription(ch channel) {
 func (a *app) showFeed(videos []video) {
 	l := a.subscriptions
 	current, _ := l.current()
-	sortFeed(videos, a.feedSort)
+	sortVideos(videos, a.feedOrder())
 	a.feed = videos
 
 	if a.feedTag != "" && !slices.Contains(a.library.tags(), a.feedTag) {
@@ -75,13 +75,6 @@ func (a *app) showFeed(videos []video) {
 	if l.selected > 0 {
 		l.moveTo(slices.IndexFunc(l.visible, func(v video) bool { return v.ID == current.ID }))
 	}
-}
-
-func (a *app) cycleFeedSort() {
-	i := slices.Index(feedOrders, a.feedSort)
-	a.feedSort = feedOrders[(i+1)%len(feedOrders)]
-	a.showFeed(a.feed)
-	a.moveTo(0)
 }
 
 func (a *app) toggleHideWatched() {

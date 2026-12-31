@@ -41,7 +41,7 @@ func (a *app) showPlaylists() {
 		a.closePlaylist()
 		return
 	}
-	a.playlist.setVideos(*videos)
+	a.playlist.setVideos(inOrder(*videos, *a.library.playlistOrder(a.playlist.name)))
 }
 
 func countVideos(n int) string {

@@ -43,8 +43,7 @@ type app struct {
 	feed         []video // of all subscriptions, of which their tab shows those with feedTag
 	feedTag      string  // empty for all
 	feedUntagged bool    // show the channels without tags instead
-	feedSort     string
-	hideWatched  bool // in the feed, those watched to the end
+	hideWatched  bool    // in the feed, those watched to the end
 	feedChecks   map[string]feedCheck
 
 	picker   *picker // shown instead of the tab, if any
@@ -72,7 +71,6 @@ func newApp(cfg config, lib *library) *app {
 		playlists:     &list{name: "Playlists"},
 		playlist:      &list{},
 		subscriptions: &list{},
-		feedSort:      cfg.FeedSort,
 		hideWatched:   cfg.HideWatched,
 		history:       &list{name: "History", empty: "Videos you play show up here"},
 	}
@@ -501,7 +499,7 @@ func (a *app) refreshLibrary() {
 		}
 	}
 	a.showPlaylists()
-	a.history.setVideos(a.library.History)
+	a.history.setVideos(inOrder(a.library.History, a.library.HistoryOrder))
 	for l, v := range selected {
 		if i := slices.IndexFunc(l.visible, func(other video) bool { return other.ID == v.ID }); i >= 0 {
 			l.moveTo(i)

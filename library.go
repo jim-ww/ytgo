@@ -28,10 +28,16 @@ type library struct {
 	Searches      []string   `json:"searches"`
 	Subscriptions []channel  `json:"subscriptions"`
 	Playlists     []playlist `json:"playlists"`
+
+	// How to show them, as the ID of an order.
+	HistoryOrder    string `json:"history_order,omitempty"`
+	WatchLaterOrder string `json:"watch_later_order,omitempty"`
+	FeedOrder       string `json:"feed_order,omitempty"` // empty for the one of the config
 }
 
 type playlist struct {
 	Name   string  `json:"name"`
+	Order  string  `json:"order,omitempty"` // to show it in, as the ID of one
 	Videos []video `json:"videos"`
 }
 
@@ -195,6 +201,19 @@ func (l *library) playlist(name string) *[]video {
 	for i := range l.Playlists {
 		if l.Playlists[i].Name == name {
 			return &l.Playlists[i].Videos
+		}
+	}
+	return nil
+}
+
+// playlistOrder is like playlist, for the order to show it in.
+func (l *library) playlistOrder(name string) *string {
+	if name == watchLaterName {
+		return &l.WatchLaterOrder
+	}
+	for i := range l.Playlists {
+		if l.Playlists[i].Name == name {
+			return &l.Playlists[i].Order
 		}
 	}
 	return nil

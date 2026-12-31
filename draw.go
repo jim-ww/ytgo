@@ -291,7 +291,9 @@ func (a *app) drawStatus(lay layout) {
 			position = "via yt-dlp  " + position
 		}
 		if l == a.subscriptions {
-			position = feedSortNames[a.feedSort] + "  " + position
+			position = orderName(a.feedOrder()) + "  " + position
+		} else if order := a.currentOrder(); order != nil && *order != "" {
+			position = orderName(*order) + "  " + position
 		}
 		if l.loading {
 			position = "Loading…" + l.progress + "  " + position

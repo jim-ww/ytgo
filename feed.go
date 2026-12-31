@@ -1,7 +1,6 @@
 package main
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"encoding/xml"
@@ -21,29 +20,6 @@ import (
 
 // maxFeedVideos is how many videos YouTube lists in the feed of a channel.
 const maxFeedVideos = 15
-
-// feedOrders are the ways to sort the subscription feed.
-var feedOrders = []string{"newest", "views", "channel"}
-
-var feedSortNames = map[string]string{
-	"newest":  "newest first",
-	"views":   "most viewed first",
-	"channel": "by channel",
-}
-
-func sortFeed(videos []video, order string) {
-	slices.SortStableFunc(videos, func(a, b video) int {
-		newest := b.PublishedAt.Compare(a.PublishedAt)
-		switch order {
-		case "views":
-			return cmp.Or(cmp.Compare(viewCount(b), viewCount(a)), newest)
-		case "channel":
-			return cmp.Or(strings.Compare(strings.ToLower(a.Channel), strings.ToLower(b.Channel)), newest)
-		default:
-			return newest
-		}
-	})
-}
 
 const (
 	// feedMaxAge is for how long YouTube itself caches a feed, so that asking
@@ -318,13 +294,6 @@ func formatViews(n int64) string {
 		s = s[:i] + "," + s[i:]
 	}
 	return s + " views"
-}
-
-// viewCount is the inverse of formatViews.
-func viewCount(v video) int64 {
-	digits, _, _ := strings.Cut(v.Views, " ")
-	n, _ := strconv.ParseInt(strings.ReplaceAll(digits, ",", ""), 10, 64)
-	return n
 }
 
 // ago renders the time passed since t in its largest unit.

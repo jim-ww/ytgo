@@ -78,7 +78,7 @@ func (a *app) bindings() []binding {
 		{keys: []string{"u"}, help: "undo the last removal", hint: "undo", off: a.undo == nil, run: func() { a.undo() }},
 
 		{keys: []string{"T"}, help: "choose which tag subscriptions show", hint: "tags", off: notFeed, run: a.pickFeedTag},
-		{keys: []string{"S"}, help: "sort subscriptions", hint: "sort", off: notFeed, run: a.cycleFeedSort},
+		{keys: []string{"S"}, help: "sort subscriptions, history or playlist", hint: "sort", off: a.currentOrder() == nil, run: a.pickOrder},
 		{keys: []string{"H"}, help: "hide watched videos of subscriptions, or show them", hint: "hide watched", off: notFeed, run: a.toggleHideWatched},
 		{keys: []string{"r"}, help: "refresh subscriptions", hint: "refresh", off: notFeed, run: a.refreshFeed},
 		{keys: []string{"r"}, help: "try again, after loading failed", hint: "try again", off: !a.tab.failed, run: func() { a.loadMore(a.tab) }},

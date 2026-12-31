@@ -367,6 +367,58 @@ func TestUIPlaylists(t *testing.T) {
 	u.expect("Watch later", "+ New playlist")
 }
 
+func TestUISort(t *testing.T) {
+	u := newUI(t, 100, 20)
+	for i, v := range []video{
+		{Duration: "10:00", PublishedAt: time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)},
+		{Duration: "LIVE"},
+		{Duration: "1:00:00", PublishedAt: time.Date(2010, 1, 1, 0, 0, 0, 0, time.UTC)},
+	} {
+		v.ID, v.Title = testVideo(i).ID, testVideo(i).Title
+		if err := errors.Join(u.library.addToPlaylist("Mix", v), u.library.addHistory(v)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	u.refreshLibrary()
+	order := func(want ...int) {
+		t.Helper()
+		var videos []video
+		for _, i := range want {
+			videos = append(videos, testVideo(i))
+		}
+		if got, want := ids(u.tab.visible), ids(videos); got != want {
+			t.Errorf("%s shows %s, want %s", u.tab.name, got, want)
+		}
+	}
+
+	u.press("esc", "3", "j", "enter")
+	order(0, 1, 2)
+	u.press("S", "oldest", "enter")
+	order(2, 0, 1)
+	u.expect("oldest first  1/3", "▌ Video number 2")
+	u.press("4")
+	order(2, 1, 0)
+	u.press("S")
+	u.expect("default order ✓")
+	u.press("longest", "enter")
+	order(2, 0, 1)
+
+	// It is remembered, along with the stored order.
+	screen := u.screen
+	u.app = newApp(u.cfg, u.library)
+	u.screen, u.ctx = screen, t.Context()
+	if got := u.library.playlist("Mix"); ids(*got) != testVideo(0).ID+testVideo(1).ID+testVideo(2).ID {
+		t.Errorf("stored playlist is now %s", ids(*got))
+	}
+	u.enterPlaylist("Mix")
+	order(2, 0, 1)
+	u.openTab(u.history)
+	order(2, 0, 1)
+	if err := u.library.renamePlaylist("Mix", "Songs"); err != nil || *u.library.playlistOrder("Songs") != "oldest" {
+		t.Errorf("the order is lost after renaming, %v", err)
+	}
+}
+
 // A channel opened from a playlist leads back to it, if it is still there.
 func TestUIPlaylistChannel(t *testing.T) {
 	u := newUI(t, 100, 20)
@@ -393,6 +445,9 @@ func TestUISubscriptions(t *testing.T) {
 	u.press("T", "news", "enter")
 	u.expect("2 Subscriptions: news", "1/2")
 	u.press("T", "enter", "S")
+	u.expect("newest first ✓", "oldest first")
+	u.refuse("longest first", "default order")
+	u.press("viewed", "enter")
 	u.expect("most viewed first", "1/4")
 	u.press("s")
 	u.expect("Unsubscribed from", "1/2")
