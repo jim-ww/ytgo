@@ -65,7 +65,7 @@ func newApp(cfg config, lib *library) *app {
 	a := &app{
 		cfg:           cfg,
 		library:       lib,
-		youtube:       newYouTube(),
+		youtube:       newYouTube(cfg),
 		updates:       make(chan func()),
 		search:        &list{name: "Search", empty: "Press / to search YouTube"},
 		playlist:      &list{name: watchLaterName},

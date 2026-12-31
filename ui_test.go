@@ -303,6 +303,10 @@ func TestUISearch(t *testing.T) {
 	u.press("g")
 	u.expect("1/25")
 
+	u.refuse("via yt-dlp")
+	u.search.ytdlp = true
+	u.expect("via yt-dlp  1/25")
+
 	u.press("/", "ctrl+u", "broken", "enter")
 	u.expect("418", "Search does not work right now", "r try again")
 	u.press("r")

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"io"
@@ -144,12 +145,15 @@ func TestYTDLPHelpsOut(t *testing.T) {
 	}
 	dir := t.TempDir()
 	script := `#!/bin/sh
+echo "$@" >> "$YTDLP_LOG"
 echo '{"id":"yyUHQIec83I","title":"Tutorial","channel":null,"uploader":"Nana","channel_id":"UC123","duration":62.0,"view_count":1000,"thumbnails":[{"url":"large"}]}'
 echo '{"id":"446E-r0rXHI","title":"Other","channel":null,"duration":null,"view_count":null}'
 `
 	if err := os.WriteFile(filepath.Join(dir, "yt-dlp"), []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
+	log := filepath.Join(dir, "log")
+	t.Setenv("YTDLP_LOG", log)
 	t.Setenv("PATH", dir)
 	for _, status := range []int{http.StatusOK, http.StatusBadRequest} {
 		yt, _ := serve(t, status, `{"contents":{"newResults":{}}}`)
@@ -164,6 +168,34 @@ echo '{"id":"446E-r0rXHI","title":"Other","channel":null,"duration":null,"view_c
 		p, err = yt.channelVideos(t.Context(), channel{ID: "UC5", Name: "Five"}, "")
 		if err != nil || len(p.videos) != 2 || p.videos[1].Channel != "Five" || p.videos[1].ChannelID != "UC5" {
 			t.Errorf("channel: got %+v, %v", p.videos, err)
+		}
+
+		// The second time must not run it again.
+		before, _ := os.ReadFile(log)
+		p, err = yt.search(t.Context(), "golang", "")
+		if err != nil || !p.ytdlp || !slices.Equal(p.videos, want) {
+			t.Errorf("again: got %+v, %v", p, err)
+		}
+		if p, err = yt.channelVideos(t.Context(), channel{ID: "UC5", Name: "Five"}, ""); err != nil || !p.ytdlp {
+			t.Errorf("channel again: got %+v, %v", p, err)
+		}
+		if after, _ := os.ReadFile(log); len(before) == 0 || !bytes.Equal(before, after) {
+			t.Errorf("yt-dlp ran again, or never: %q, then %q", before, after)
+		}
+	}
+
+	for _, tt := range []struct {
+		cfg  config
+		want string
+	}{
+		{config{CookiesFile: "/c.txt"}, "--cookies /c.txt -- ytsearch40:rust"},
+		{config{CookiesFromBrowser: "firefox"}, "--cookies-from-browser firefox -- ytsearch40:rust"},
+	} {
+		if _, err := newYouTube(tt.cfg).askYTDLP(t.Context(), "ytsearch40:rust", errUnexpected); err != nil {
+			t.Error(err)
+		}
+		if ran, _ := os.ReadFile(log); !strings.HasSuffix(strings.TrimSpace(string(ran)), tt.want) {
+			t.Errorf("yt-dlp ran with %q, want %q at the end", ran, tt.want)
 		}
 	}
 }
@@ -196,7 +228,7 @@ func TestLive(t *testing.T) {
 		t.Skip("YTGO_LIVE is not set")
 	}
 	ch := channel{ID: "UCsBjURrPoezykLs9EqgamOA", Name: "Fireship"}
-	yt := newYouTube()
+	yt := newYouTube(config{})
 	complete := func(t *testing.T, videos []video, err error) {
 		t.Helper()
 		if err != nil {

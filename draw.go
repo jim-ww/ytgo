@@ -279,6 +279,9 @@ func (a *app) drawStatus(lay layout) {
 	right := lay.width - 1
 	if l := a.tab; len(l.visible) > 0 && a.picker == nil {
 		position := fmt.Sprintf("%d/%d", l.selected+1, len(l.visible))
+		if l.ytdlp {
+			position = "via yt-dlp  " + position
+		}
 		if l == a.subscriptions {
 			position = feedSortNames[a.feedSort] + "  " + position
 		}

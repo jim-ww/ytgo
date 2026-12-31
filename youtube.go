@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -64,13 +65,15 @@ type page struct {
 	videos []video
 	next   string
 
-	unknown int // entries that are not videos
+	unknown int  // entries that are not videos
+	ytdlp   bool // listed by yt-dlp
 }
 
 // youtube talks to the JSON API behind the YouTube website and to its feeds.
 type youtube struct {
 	baseURL string
 	client  *http.Client
+	cookies []string // options for yt-dlp
 
 	mu     sync.Mutex
 	recent map[string]recentPage // by request
@@ -102,8 +105,15 @@ func ytdlpMayHelp(err error) bool {
 	return errors.Is(err, errUnexpected) || errors.Is(err, errBlocked) || errors.Is(err, errUnavailable)
 }
 
-func newYouTube() *youtube {
-	return &youtube{baseURL: youtubeURL, client: &http.Client{Timeout: 15 * time.Second}}
+func newYouTube(cfg config) *youtube {
+	y := &youtube{baseURL: youtubeURL, client: &http.Client{Timeout: 15 * time.Second}}
+	switch {
+	case cfg.CookiesFile != "":
+		y.cookies = []string{"--cookies", cfg.CookiesFile}
+	case cfg.CookiesFromBrowser != "":
+		y.cookies = []string{"--cookies-from-browser", cfg.CookiesFromBrowser}
+	}
+	return y
 }
 
 // search returns videos matching query. A non-empty token fetches a later page.
@@ -111,9 +121,12 @@ func (y *youtube) search(ctx context.Context, query, token string) (page, error)
 	if token != "" {
 		return y.call(ctx, "search", map[string]any{"continuation": token})
 	}
-	p, err := y.call(ctx, "search", map[string]any{"query": query, "params": paramsVideosOnly})
+	req := map[string]any{"query": query, "params": paramsVideosOnly}
+	p, err := y.call(ctx, "search", req)
 	if ytdlpMayHelp(err) {
-		return y.askYTDLP(ctx, fmt.Sprintf("ytsearch%d:%s", ytdlpVideos, query), err)
+		if p, err = y.askYTDLP(ctx, fmt.Sprintf("ytsearch%d:%s", ytdlpVideos, query), err); err == nil {
+			y.remember("search", req, p)
+		}
 	}
 	return p, err
 }
@@ -126,7 +139,9 @@ func (y *youtube) channelVideos(ctx context.Context, ch channel, token string) (
 		return p, err
 	}
 	if ytdlpMayHelp(err) {
-		p, err = y.askYTDLP(ctx, youtubeURL+"/channel/"+ch.ID+"/videos", err)
+		if p, err = y.askYTDLP(ctx, youtubeURL+"/channel/"+ch.ID+"/videos", err); err == nil {
+			y.remember("browse", channelRequest(ch), p)
+		}
 	}
 	if err != nil {
 		if videos, feedErr := y.rss(ctx, "channel_id="+ch.ID, true); feedErr == nil {
@@ -136,8 +151,12 @@ func (y *youtube) channelVideos(ctx context.Context, ch channel, token string) (
 	return p.of(ch), err
 }
 
+func channelRequest(ch channel) map[string]any {
+	return map[string]any{"browseId": ch.ID, "params": paramsVideosTab}
+}
+
 func (y *youtube) channelPage(ctx context.Context, ch channel, token string) (page, error) {
-	req := map[string]any{"browseId": ch.ID, "params": paramsVideosTab}
+	req := channelRequest(ch)
 	if token != "" {
 		req = map[string]any{"continuation": token}
 	}
@@ -183,25 +202,13 @@ func (y *youtube) info(ctx context.Context, id string) (title, channel string, e
 
 // call makes a request, unless the answer is still known.
 func (y *youtube) call(ctx context.Context, endpoint string, body map[string]any) (page, error) {
-	body["context"] = map[string]any{"client": map[string]string{
-		"clientName":    "WEB",
-		"clientVersion": clientVersion,
-		"hl":            "en",
-		"gl":            "US",
-	}}
-	data, err := json.Marshal(body)
+	if p, ok := y.remembered(endpoint, body); ok {
+		return p, nil
+	}
+	data, err := json.Marshal(withContext(body))
 	if err != nil {
 		return page{}, err
 	}
-	key := endpoint + string(data)
-	y.mu.Lock()
-	known, ok := y.recent[key]
-	y.mu.Unlock()
-	if ok && time.Since(known.at) < maxRecentAge {
-		known.page.videos = slices.Clone(known.page.videos)
-		return known.page, nil
-	}
-
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, y.baseURL+"/youtubei/v1/"+endpoint+"?prettyPrint=false", bytes.NewReader(data))
 	if err != nil {
 		return page{}, err
@@ -232,13 +239,42 @@ func (y *youtube) call(ctx context.Context, endpoint string, body map[string]any
 		}
 	}
 
+	y.remember(endpoint, body, p)
+	return p, nil
+}
+
+// withContext returns body along with what every request has to tell.
+func withContext(body map[string]any) map[string]any {
+	body = maps.Clone(body)
+	body["context"] = map[string]any{"client": map[string]string{
+		"clientName":    "WEB",
+		"clientVersion": clientVersion,
+		"hl":            "en",
+		"gl":            "US",
+	}}
+	return body
+}
+
+// remembered returns the answer to a request, if it was made a short time ago.
+func (y *youtube) remembered(endpoint string, body map[string]any) (page, bool) {
+	y.mu.Lock()
+	defer y.mu.Unlock()
+	known, ok := y.recent[endpoint+fmt.Sprint(body)] // sorted by key
+	if !ok || time.Since(known.at) >= maxRecentAge {
+		return page{}, false
+	}
+	known.page.videos = slices.Clone(known.page.videos)
+	return known.page, true
+}
+
+func (y *youtube) remember(endpoint string, body map[string]any, p page) {
 	y.mu.Lock()
 	defer y.mu.Unlock()
 	if y.recent == nil || len(y.recent) >= maxRecent {
 		y.recent = make(map[string]recentPage)
 	}
-	y.recent[key] = recentPage{page{videos: slices.Clone(p.videos), next: p.next}, time.Now()}
-	return p, nil
+	p.videos = slices.Clone(p.videos)
+	y.recent[endpoint+fmt.Sprint(body)] = recentPage{p, time.Now()}
 }
 
 // check returns an error if r, a first page, does not look as expected. Without

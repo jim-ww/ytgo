@@ -21,12 +21,13 @@ const (
 func (y *youtube) askYTDLP(ctx context.Context, source string, reason error) (page, error) {
 	ctx, cancel := context.WithTimeout(ctx, ytdlpTimeout)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, "yt-dlp", "--ignore-config", "--flat-playlist", "--dump-json",
-		"--playlist-items", "1:"+strconv.Itoa(ytdlpVideos), "--", source).Output()
+	args := append([]string{"--ignore-config", "--flat-playlist", "--dump-json",
+		"--playlist-items", "1:" + strconv.Itoa(ytdlpVideos)}, y.cookies...)
+	out, err := exec.CommandContext(ctx, "yt-dlp", append(args, "--", source)...).Output()
 	if err != nil {
 		return page{}, reason
 	}
-	var p page
+	p := page{ytdlp: true}
 	for dec := json.NewDecoder(bytes.NewReader(out)); dec.More(); {
 		var v struct {
 			ID         string  `json:"id"`

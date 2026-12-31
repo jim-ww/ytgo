@@ -73,7 +73,7 @@ Videos are not kept if you resume them or skip ahead of what has loaded, or if Y
 
 ytgo makes as few requests as it can. The feed of a channel is checked when you open the subscriptions, every 1 to 24 hours depending on how often the channel has new videos. `r` checks all of them, at most every 15 minutes. Searches and channel pages are remembered for 10 minutes. History and playlists are stored on your disk, so browsing them only loads thumbnails that are missing. `r` loads the title and thumbnail of the selected video again.
 
-If YouTube changes in a way ytgo does not understand, it lets yt-dlp search instead, so keep that up to date. `YTGO_LIVE=1 go test -run TestLive -v .` shows what currently works.
+If YouTube changes in a way ytgo does not understand, it lets yt-dlp search instead and says "via yt-dlp", so keep that up to date. `YTGO_LIVE=1 go test -run TestLive -v .` shows what currently works.
 
 ## Configuration
 
@@ -116,7 +116,7 @@ ytgo reads `~/.config/ytgo/config.json`, or the file given with `-config`. All o
 | `cookies_from_browser` | | play videos with the cookies of this browser, as in `yt-dlp --cookies-from-browser` |
 | `cookies_file` | | the same with a cookie file in Netscape format, which yt-dlp also updates |
 
-Cookies are only needed for videos that YouTube does not play without an account, such as age-restricted ones. They are used for playback, not for searching. Set at most one of the two options.
+Cookies are only needed for videos that YouTube does not play without an account, such as age-restricted ones. They are used by yt-dlp only, not for the searches ytgo makes itself. Set at most one of the two options.
 
 ## License
 
