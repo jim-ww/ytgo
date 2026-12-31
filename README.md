@@ -95,6 +95,24 @@ Optional, in `~/.config/ytgo/config.json`:
 | `cookies_from_browser` | | browser to take cookies from, e.g. for age-restricted videos |
 | `cookies_file` | | the same, from a cookie file |
 
+### Home Manager
+
+With `ytgo.url = "github:jim-ww/ytgo"` in the inputs of your flake:
+
+```nix
+{
+  imports = [ inputs.ytgo.homeModules.default ];
+
+  programs.ytgo = {
+    enable = true;
+    settings = {
+      max_height = 720;
+      cookies_from_browser = "firefox";
+    };
+  };
+}
+```
+
 ## Donate
 If ytgo saves you time or brings you joy, consider a small donation:
 
