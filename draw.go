@@ -315,7 +315,7 @@ func (a *app) drawStatus(lay layout) {
 }
 
 func (a *app) drawHints(lay layout) {
-	hints := [][2]string{{"enter", "play"}, {"/", "search"}, {"?", "help"}, {"q", "quit"}, {"a", "audio"}, {"w", "watch later"}, {"p", "add to playlist"}, {"c", "channel"}, {"s", "subscribe"}, {"o", "open channel"}}
+	hints := [][2]string{{"enter", "play"}, {"/", "search"}, {"?", "help"}, {"q", "quit"}, {"y", "copy link"}, {"a", "audio"}, {"w", "watch later"}, {"p", "add to playlist"}, {"c", "channel"}, {"s", "subscribe"}, {"o", "open channel"}}
 	switch {
 	case a.picker != nil:
 		hints = [][2]string{{"enter", "select"}, {"↑ ↓", "move"}, {"esc", "close"}}
