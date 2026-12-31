@@ -123,6 +123,7 @@ func (a *app) bindings() []binding {
 		{keys: []string{"q"}, help: "quit", hint: "quit", run: a.quit},
 		{keys: []string{"y"}, online: true, help: "copy link", hint: "link", run: withVideo(a.copyLink)},
 		{keys: []string{"v"}, video: true, help: "play video in another quality, once", hint: "quality", run: withVideo(a.pickQuality)},
+		{keys: []string{"ctrl+s"}, video: true, help: "download video, or its audio when playing audio only", hint: "download", run: a.download},
 		{keys: []string{"w"}, video: true, help: "add to or remove from watch later", hint: "watch later", run: a.toggleWatchLater},
 		{keys: []string{"p"}, video: true, help: "add to playlist, or to a new one", hint: "playlist", run: a.pickPlaylist},
 		{keys: []string{"c"}, online: true, help: "open channel", hint: "channel", run: withVideo(func(v video) { a.openChannel(v.channel()) })},

@@ -73,6 +73,8 @@ type app struct {
 	status   string // cleared by the next key press
 	undo     func() // brings back what was removed last, if anything
 
+	downloading map[string]bool // IDs of the videos, see download
+
 	player  *playback // nil if nothing is playing
 	queued  string    // ID of the video of the queue that is playing, or was last
 	preview preview
@@ -95,6 +97,7 @@ func newApp(cfg config, lib *library) *app {
 		queue:         &list{name: "Queue", empty: "Nothing is queued, press e on a video to add it, or P to play a whole list"},
 		subscriptions: &list{},
 		hideWatched:   cfg.HideWatched,
+		downloading:   make(map[string]bool),
 		history:       &list{name: "History", empty: "Videos you play show up here"},
 	}
 	a.thumbs = newThumbnails(cfg)

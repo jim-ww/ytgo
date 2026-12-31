@@ -57,7 +57,8 @@ Press `?` for all keys. The most important ones:
 | `1`-`7`, `tab` | switch tab |
 | `s` | subscribe to the channel |
 | `w`, `p` | add to watch later, to a playlist |
-| `m`, `M` | mark videos, for keys like `w`, `p`, `e` and `d` to apply to all marked ones |
+| `ctrl+s` | download with yt-dlp, only the audio in audio only mode; goes on after quitting |
+| `m`, `M` | mark videos, for keys like `w`, `p`, `e`, `d` and `ctrl+s` to apply to all marked ones |
 | `n` | open an endless mix of videos like the selected one |
 | `E` | let the queue go on with a mix when it ends |
 | `C` | copy a playlist of YouTube to a local one |
@@ -95,6 +96,7 @@ Optional, in `~/.config/ytgo/config.json`:
 | `thumb_cache_mb` | `200` | its size limit |
 | `video_dir` | `~/.cache/ytgo/videos` | watched videos, kept to replay them without loading again |
 | `video_cache_mb` | `4096` | their size limit, `0` to keep none; overrides `ytdl-format` of mpv unless `0` |
+| `download_dir` | `~/Downloads` | where `ctrl+s` saves videos |
 | `max_height` | `1080` | maximum video quality, `0` for no limit |
 | `terminal_video` | `false` | play videos inside the terminal |
 | `start_tab` | `search` | tab to start in, unless given a search: `search`, `subscriptions`, `playlists`, `history` or `queue` |

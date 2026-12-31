@@ -28,6 +28,8 @@ type config struct {
 	VideoDir     string `json:"video_dir"`      // where to keep videos
 	VideoCacheMB int    `json:"video_cache_mb"` // for how many to keep, 0 for none
 
+	DownloadDir string `json:"download_dir"` // where to save videos for good
+
 	StartTab         string `json:"start_tab"`          // one of startTabs
 	PlayInBackground string `json:"play_in_background"` // after quitting, one of backgroundModes
 
@@ -79,6 +81,7 @@ func loadConfig(path string) (config, error) {
 		ThumbDir:         defaultCacheDir("thumbnails"),
 		VideoDir:         defaultCacheDir("videos"),
 		VideoCacheMB:     4096,
+		DownloadDir:      expandHome("~/Downloads"),
 		ThumbCacheMB:     200,
 		Thumbnails:       thumbModes[0],
 		MaxHeight:        1080,
@@ -133,6 +136,7 @@ func loadConfig(path string) (config, error) {
 	cfg.DataPath = expandHome(cfg.DataPath)
 	cfg.ThumbDir = expandHome(cfg.ThumbDir)
 	cfg.VideoDir = expandHome(cfg.VideoDir)
+	cfg.DownloadDir = expandHome(cfg.DownloadDir)
 	cfg.CookiesFile = expandHome(cfg.CookiesFile)
 	return cfg, nil
 }

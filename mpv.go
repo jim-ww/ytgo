@@ -221,10 +221,18 @@ func (p *playback) wait() error {
 	if err == nil {
 		return nil
 	}
-	message := strings.TrimSpace(p.output.String())
+	return explain(p.output.String(), err)
+}
+
+var errNoYTDLP = errors.New("yt-dlp is required, but was not found")
+
+// explain returns what the output of mpv or yt-dlp says about why it failed with
+// err.
+func explain(output string, err error) error {
+	message := strings.TrimSpace(output)
 	for _, known := range []struct{ sign, meaning string }{
-		{"youtube-dl failed: not found", "yt-dlp is required, but was not found"},
-		{"Sign in to confirm", "YouTube only plays this when signed in, set cookies_from_browser in the config"},
+		{"youtube-dl failed: not found", errNoYTDLP.Error()},
+		{"Sign in to confirm", "YouTube only allows this when signed in, set cookies_from_browser in the config"},
 		{"HTTP Error 429", "too many requests to YouTube, try again later"},
 		{"Failed to resolve", "no connection to YouTube"},
 		{"Temporary failure in name resolution", "no connection to YouTube"},
