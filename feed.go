@@ -7,6 +7,7 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
+	"hash/fnv"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -54,7 +55,7 @@ const (
 	feedMaxPages  = 30 // to load instead of feeds, which are far smaller
 )
 
-// feedCache is the feed as it is kept next to the library.
+// feedCache is the feed as it is kept on the disk.
 type feedCache struct {
 	Videos []video              `json:"videos"`
 	Checks map[string]feedCheck `json:"checks"` // by channel ID
@@ -66,7 +67,16 @@ type feedCheck struct {
 	Failed bool      `json:"failed,omitzero"`
 }
 
-func feedCachePath(dataPath string) string { return filepath.Join(filepath.Dir(dataPath), "feed.json") }
+// feedCachePath returns where to keep the feed of the library at dataPath. Every
+// library has its own, as they differ in subscriptions.
+func feedCachePath(dataPath string) string {
+	if abs, err := filepath.Abs(dataPath); err == nil {
+		dataPath = abs
+	}
+	hash := fnv.New32a()
+	hash.Write([]byte(dataPath))
+	return defaultCacheDir(fmt.Sprintf("feed-%08x.json", hash.Sum32()))
+}
 
 // loadFeedCache returns the feed as it was last saved, or an empty one if there
 // is none to use.

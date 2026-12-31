@@ -181,6 +181,7 @@ func newUI(t *testing.T, width, height int) *ui {
 	t.Helper()
 	dir := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", dir)
+	t.Setenv("XDG_CACHE_HOME", dir)
 	cfg, err := loadConfig("")
 	if err != nil {
 		t.Fatal(err)

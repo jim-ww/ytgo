@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -229,5 +230,20 @@ func TestParseAgo(t *testing.T) {
 	}
 	if got := parseAgo("Premieres tomorrow", now); !got.IsZero() {
 		t.Errorf("got %v for no age", got)
+	}
+}
+
+func TestFeedCachePath(t *testing.T) {
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	t.Chdir(t.TempDir())
+	abs, err := filepath.Abs("a.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if feedCachePath("a.json") != feedCachePath(abs) {
+		t.Error("the same library has two caches")
+	}
+	if feedCachePath("a.json") == feedCachePath("b.json") {
+		t.Error("two libraries share a cache")
 	}
 }
