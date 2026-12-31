@@ -415,6 +415,28 @@ func TestLive(t *testing.T) {
 			t.Error("no title from yt-dlp")
 		}
 	})
+	t.Run("mix", func(t *testing.T) {
+		const id = "RDLnG6icGIm0o"
+		var all []video
+		token := ""
+		for range 4 {
+			p, err := yt.mix(t.Context(), id, token)
+			if err != nil || p.next == "" {
+				t.Fatalf("got %+v, %v", p, err)
+			}
+			all, token = appendNew(all, p.videos), p.next
+		}
+		if len(all) < 40 {
+			t.Errorf("only %d videos in 4 pages", len(all))
+		}
+		more, _, err := yt.moreOfMix(t.Context(), id, []string{all[len(all)-1].ID}, idSet(all))
+		if err != nil || len(more) == 0 || !slices.Equal(more, without(more, idSet(all))) {
+			t.Errorf("more: got %+v, %v", more, err)
+		}
+		if _, err := yt.mix(t.Context(), "RD446E-r0rXHI", ""); err != nil && !errors.Is(err, errNoMix) {
+			t.Error(err)
+		}
+	})
 	t.Run("feed", func(t *testing.T) {
 		videos, err := yt.rss(t.Context(), "channel_id="+ch.ID, true)
 		complete(t, videos, err)

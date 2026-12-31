@@ -8,6 +8,7 @@ A small YouTube client for the terminal. Search for videos, playlists and channe
 
 - Subscriptions with a feed of the latest videos, tags to sort them, playlists, watch later and history
 - Thumbnails in terminals that support sixel
+- Endless mixes from any song, without an account
 - A queue to arrange while it plays, audio only playback, and resuming where you stopped
 - Import from [FreeTube](https://freetubeapp.io), YouTube and OPML, and export of subscriptions
 
@@ -57,6 +58,8 @@ Press `?` for all keys. The most important ones:
 | `s` | subscribe to the channel |
 | `w`, `p` | add to watch later, to a playlist |
 | `m`, `M` | mark videos, for keys like `w`, `p`, `e` and `d` to apply to all marked ones |
+| `n` | open an endless mix of videos like the selected one |
+| `E` | let the queue go on with a mix when it ends |
 | `C` | copy a playlist of YouTube to a local one |
 | `esc` | close the channel or playlist |
 | `S` | sort subscriptions, history or playlist |

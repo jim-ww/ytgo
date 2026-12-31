@@ -68,6 +68,13 @@ func (a *app) bindings() []binding {
 	}
 
 	playable := a.onPlaylist() || notPlaylists && len(a.tab.visible) > 0 && current.kind == kindVideo
+	endless := "" // the hint
+	if a.tab == a.queue {
+		endless = "endless"
+		if a.endless {
+			endless = "not endless"
+		}
+	}
 	mode := "audio only"
 	if a.library.AudioOnly {
 		mode = "with video"
@@ -91,6 +98,8 @@ func (a *app) bindings() []binding {
 		{keys: []string{"r"}, help: "try again, after loading failed", hint: "try again", off: !a.tab.failed, run: func() { a.loadMore(a.tab) }},
 		{keys: []string{"esc", "backspace", "h", "left"}, help: "clear marks or filter, close channel or playlist", hint: back, run: a.goBack},
 		{keys: []string{"u"}, help: "undo removing videos, or replacing the queue", hint: "undo", off: a.undo == nil, run: func() { a.undo() }},
+		{keys: []string{"n"}, video: true, help: "open an endless mix of videos like this one, mostly for music", hint: "mix", run: withVideo(a.openMix)},
+		{keys: []string{"E"}, help: "let the queue go on with a mix when it ends, or not", hint: endless, run: a.toggleEndless},
 		{keys: []string{"J"}, label: "J K", help: "move down or up in the queue", hint: "move", off: a.tab != a.queue, run: func() { a.moveQueued(1) }},
 		{keys: []string{"K"}, help: "move up in the queue", off: a.tab != a.queue, run: func() { a.moveQueued(-1) }},
 		{keys: []string{"d", "delete"}, help: "remove from history, playlist or queue", hint: "remove", off: !saved && a.tab != a.online && a.tab != a.queue, run: a.remove},

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"slices"
 )
 
 // maxPlaylist is how many videos to load of a playlist at most, which is also
@@ -13,20 +14,42 @@ const maxPlaylist = 5000
 // shown until the real one is known.
 func (a *app) openOnline(id, name, videoID string) {
 	l := a.online
+	if a.tab != l {
+		a.beforeOnline = a.tab
+	}
 	l.name, l.empty = name, "This playlist is empty"
 	l.error = "This playlist cannot be loaded right now, press r to try again"
 	l.input.set("")
 	l.filter = ""
-	l.reset(a.playlistPages(id))
+	a.setOnline(l, id)
+	if l.mix != "" {
+		l.error = "There is no mix to show, press r to try again"
+	}
 	l.seek = videoID
 	a.openTab(l)
 	a.loadMore(l)
 }
 
-func (a *app) playlistPages(id string) func(context.Context, string) (page, error) {
-	return func(ctx context.Context, token string) (page, error) {
+// setOnline makes a playlist of YouTube the source of l.
+func (a *app) setOnline(l *list, id string) {
+	l.reset(func(ctx context.Context, token string) (page, error) {
 		return a.youtube.playlistVideos(ctx, id, token)
+	})
+	if isMix(id) {
+		l.mix = id
 	}
+}
+
+// closeOnline goes back to where the playlist was opened from, if that is still
+// there.
+func (a *app) closeOnline() {
+	a.online.abort()
+	a.online.name = ""
+	l := a.beforeOnline
+	if l != a.playlists && l != a.playlist && !slices.Contains(a.tabs(), l) {
+		l = a.search
+	}
+	a.openTab(l)
 }
 
 // selectedOnline returns the open playlist of YouTube, or the one selected among
@@ -37,7 +60,7 @@ func (a *app) selectedOnline() (l *list, name string) {
 	}
 	if v, ok := a.tab.current(); ok && v.kind == kindPlaylist {
 		l := &list{}
-		l.reset(a.playlistPages(v.ID))
+		a.setOnline(l, v.ID)
 		return l, v.Title
 	}
 	return nil, ""
@@ -73,10 +96,11 @@ func (a *app) unusedPlaylistName(name string) string {
 	return unused
 }
 
-// complete loads all remaining pages of l before it calls done. It does not if
+// complete loads all remaining pages of l before it calls done. Of a mix, which
+// has no end, it only makes sure that there are some videos. It does not if
 // that fails, or l is reset before.
 func (a *app) complete(l *list, done func()) {
-	if l.fetch == nil {
+	if l.fetch == nil || l.mix != "" && len(l.all) > 0 {
 		done()
 		return
 	}
@@ -90,7 +114,7 @@ func (a *app) continueLoading(l *list, added int) {
 	done := l.completed
 	switch {
 	case done == nil:
-	case l.fetch == nil || added == 0 || len(l.all) >= maxPlaylist:
+	case l.fetch == nil || l.mix != "" || added == 0 || len(l.all) >= maxPlaylist:
 		l.completed = nil
 		done()
 	default:

@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -16,6 +17,8 @@ import (
 type savedQueue struct {
 	Videos  []video `json:"videos"`
 	Current string  `json:"current"` // ID of the one played last
+	Endless bool    `json:"endless,omitempty"`
+	Mix     string  `json:"mix,omitempty"` // that an endless one goes on with
 }
 
 func queuePath(dataPath string) string {
@@ -34,7 +37,7 @@ func (a *app) loadQueue() {
 	for _, v := range saved.Videos {
 		p.addVideo(v)
 	}
-	a.queued = saved.Current
+	a.queued, a.endless, a.mixID = saved.Current, saved.Endless, saved.Mix
 	a.queue.setVideos(appendNew(nil, p.videos))
 	a.queue.selectID(a.queued)
 }
@@ -45,7 +48,7 @@ func (a *app) setQueue(videos []video) {
 }
 
 func (a *app) saveQueue() {
-	data, err := json.Marshal(savedQueue{a.queue.all, a.queued})
+	data, err := json.Marshal(savedQueue{a.queue.all, a.queued, a.endless, a.mixID})
 	if err == nil {
 		err = writeFile(queuePath(a.cfg.DataPath), data)
 	}
@@ -144,6 +147,7 @@ func (a *app) playNow(v video) {
 		p.control("playlist-play-index", i)
 		p.control("set_property", "pause", false)
 		a.saveQueue()
+		a.extendQueue()
 	case a.tab == a.queue:
 		a.startQueue(a.cfg, a.queue.all, indexOf(a.queue.all, v.ID))
 	default:
@@ -191,25 +195,40 @@ func (a *app) toggleAudioOnly() {
 	}
 }
 
+// newQueue prepares for another queue.
+func (a *app) newQueue(endless bool, mixID string) {
+	a.endless, a.mixID, a.mixFailed = endless, mixID, ""
+	a.dropped = nil
+	a.generation++
+}
+
 // playAll replaces the queue with the marked videos, with those of the selected
 // playlist, or with all in the list, starting at the selected one.
 func (a *app) playAll() {
+	l := a.tab
+	mix := "" // to go on with
 	play := func(videos []video, start int) {
 		if len(videos) == 0 {
 			a.status = "There is nothing to play"
 			return
 		}
 		old, queued, playing := a.queue.all, a.queued, a.live() != nil
+		endless, mixID := a.endless, a.mixID
 		lost := len(old) > a.played() // something that was not played yet
 		if over := len(videos) - maxQueue; over > 0 {
 			skip := min(start, over)
 			videos, start = videos[skip:skip+maxQueue], start-skip
+		}
+		a.newQueue(mix != "", mix)
+		if mix != "" && l == a.online {
+			a.dropped = maps.Clone(l.hidden)
 		}
 		a.startQueue(a.cfg, slices.Clone(videos), start)
 		if !lost || a.status != "" {
 			return
 		}
 		a.removed("Replaced the queue", func() error {
+			a.newQueue(endless, mixID)
 			if i := indexOf(old, queued); playing && i >= 0 {
 				a.startQueue(a.cfg, old, i)
 				return nil
@@ -220,16 +239,18 @@ func (a *app) playAll() {
 			return nil
 		})
 	}
-	l := a.tab
 	switch {
 	case len(l.markedVideos()) > 0:
 		videos := l.markedVideos()
 		l.marked = nil
 		play(videos, 0)
 	case a.onPlaylist():
+		if v, _ := l.current(); isMix(v.ID) && v.kind == kindPlaylist {
+			mix = v.ID
+		}
 		a.playlistVideos(func(videos []video) { play(videos, 0) })
 	case l == a.online && l.fetch != nil:
-		a.status = "Loading the rest of " + l.name + "…"
+		a.status, mix = "Loading the rest of "+l.name+"…", l.mix
 		a.complete(l, func() {
 			a.status = ""
 			play(l.visible, l.selected)
@@ -291,6 +312,15 @@ func (a *app) addToQueue(videos []video) {
 		a.status = "The queue is full"
 		return
 	}
+	a.appendToQueue(videos)
+	a.status = "Added" + some(videos) + " to the queue"
+	if a.live() != nil && a.mirrored() == nil {
+		a.status += ", for the next time you play something"
+	}
+}
+
+// appendToQueue adds videos that are not in the queue yet.
+func (a *app) appendToQueue(videos []video) {
 	if p := a.mirrored(); p != nil {
 		for i, v := range videos {
 			n := len(a.queue.all) + i
@@ -298,23 +328,25 @@ func (a *app) addToQueue(videos []video) {
 		}
 	}
 	a.setQueue(slices.Concat(a.queue.all, videos))
-	a.status = "Added" + some(videos) + " to the queue"
-	if a.live() != nil && a.mirrored() == nil {
-		a.status += ", for the next time you play something"
-	}
 }
 
 func (a *app) removeFromQueue(videos []video) {
 	removed := a.takeOut(videos)
 	a.queue.marked = nil
+	if a.dropped == nil {
+		a.dropped = make(map[string]bool)
+	}
+	maps.Copy(a.dropped, idSet(videos))
 	a.saveQueue()
+	a.extendQueue()
 	a.removed("Removed"+some(videos)+" from the queue", func() error {
 		a.putBackQueued(removed)
 		return nil
 	})
 }
 
-// clearQueue empties the queue, except for what is playing.
+// clearQueue empties the queue, except for what is playing. It is then no longer
+// endless, or it would fill up again.
 func (a *app) clearQueue() {
 	videos := a.queue.all
 	if p := a.live(); p != nil {
@@ -323,10 +355,13 @@ func (a *app) clearQueue() {
 	if len(videos) == 0 {
 		return
 	}
+	endless, mixID := a.endless, a.mixID
+	a.newQueue(false, "")
 	queued, removed := a.queued, a.takeOut(videos)
 	a.queue.marked = nil
 	a.saveQueue()
 	a.removed("Cleared the queue", func() error {
+		a.newQueue(endless, mixID)
 		a.putBackQueued(removed)
 		if a.live() == nil {
 			a.queued = queued

@@ -49,6 +49,15 @@ type app struct {
 	recalled int    // position in the past searches, 0 being draft
 	draft    string // what was typed before recalling a search
 
+	beforeOnline *list // tab to return to from online
+
+	endless    bool            // whether the queue goes on with a mix, see extendQueue
+	mixID      string          // of that mix, "" to take one from the last video
+	mixFailed  string          // ID of the last video for which there is none
+	extending  bool            // the queue, at the moment
+	dropped    map[string]bool // IDs of the videos removed from the queue
+	generation int             // of the queue, changes when all of it is replaced
+
 	feed         []video // of all subscriptions, of which their tab shows those with feedTag
 	feedTag      string  // empty for all
 	feedUntagged bool    // show the channels without tags instead
@@ -482,9 +491,7 @@ func (a *app) goBack() {
 		a.channel = nil
 		a.openTab(a.previous)
 	case a.tab == a.online:
-		a.online.abort()
-		a.online.name = ""
-		a.openTab(a.search)
+		a.closeOnline()
 	case a.tab == a.playlist:
 		a.closePlaylist()
 	}

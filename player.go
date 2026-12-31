@@ -39,6 +39,7 @@ func (a *app) startQueue(cfg config, videos []video, start int) {
 		return
 	}
 	a.player = p
+	a.extendQueue()
 	go func() {
 		err := p.wait()
 		a.post(func() { a.playbackEnded(p, err) })
@@ -97,6 +98,7 @@ func (a *app) progressed(p *playback, now progress) {
 	}
 	a.queued = now.id
 	a.saveQueue()
+	a.extendQueue()
 	if a.report(a.library.addHistory(p.video)) {
 		a.refreshLibrary()
 	}

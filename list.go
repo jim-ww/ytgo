@@ -21,6 +21,7 @@ type list struct {
 	marked   map[string]bool // by ID, may have some that are gone
 	hidden   map[string]bool // by ID, not to be added
 	source   int             // changes with each reset
+	mix      string          // ID of the mix it shows, if it does
 
 	// fetch loads the page after token. It is nil for lists that are complete.
 	fetch    func(ctx context.Context, token string) (page, error)
@@ -40,7 +41,7 @@ func (l *list) reset(fetch func(context.Context, string) (page, error)) {
 	l.abort()
 	l.fetch, l.next, l.seek, l.failed, l.ytdlp = fetch, "", "", false, false
 	l.selected, l.offset = 0, 0
-	l.marked, l.hidden = nil, nil
+	l.marked, l.hidden, l.mix = nil, nil, ""
 	l.source++
 	l.setVideos(nil)
 }

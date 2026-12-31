@@ -350,6 +350,9 @@ func (a *app) drawPlayer(lay layout) {
 	if n := len(a.queue.all) - a.played(); n > 0 {
 		mode += fmt.Sprintf(" · %d in the queue", n)
 	}
+	if a.endless {
+		mode += ", then a mix"
+	}
 	a.print(1, y, lay.width-2, mode, styleDim)
 }
 
@@ -375,8 +378,11 @@ func (a *app) describe(p *playback) string {
 	if now.volume != 0 {
 		s += fmt.Sprintf(" (volume %d%%)", 100+now.volume)
 	}
-	if n := len(a.queue.all); n > 1 {
+	if n := len(a.queue.all); n > 1 || a.endless {
 		s += fmt.Sprintf(" · %d of %d", a.played(), n)
+	}
+	if a.endless {
+		s += ", then a mix"
 	}
 	return s
 }

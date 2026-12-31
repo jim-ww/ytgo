@@ -199,9 +199,25 @@ func fakeYouTube(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var req struct{ Query, Params, Continuation, BrowseID, VideoID, URL string }
+	var req struct{ Query, Params, Continuation, BrowseID, PlaylistID, VideoID, URL string }
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Query == "broken" || req.BrowseID == "UCbroken" {
 		w.WriteHeader(http.StatusTeapot)
+		return
+	}
+	if seed, ok := strings.CutPrefix(req.PlaylistID, "RD"); ok {
+		// Ten videos from the given one on. Those over 90 have no mix.
+		first, _ := strconv.Atoi(cmp.Or(req.VideoID, seed))
+		if n, _ := strconv.Atoi(seed); n > 90 {
+			io.WriteString(w, `{"contents":{"twoColumnWatchNextResults":{}}}`)
+			return
+		}
+		var items []string
+		for i := first; i < first+10; i++ {
+			v := testVideo(i)
+			items = append(items, fmt.Sprintf(`{"playlistPanelVideoRenderer":{"videoId":%q,"title":{"simpleText":%q}}}`, v.ID, v.Title))
+		}
+		fmt.Fprintf(w, `{"contents":{"twoColumnWatchNextResults":{"playlist":{"playlist":{"title":"Mix of %s","contents":[%s]}}}}}`,
+			strings.TrimLeft(seed, "0"), strings.Join(items, ","))
 		return
 	}
 	if req.URL != "" {
@@ -547,6 +563,82 @@ func TestUIChannelLink(t *testing.T) {
 	if u.tab != u.search {
 		t.Error("a lookup that was superseded opened its channel")
 	}
+}
+
+func TestUIMix(t *testing.T) {
+	installFakeMPV(t)
+	t.Setenv(fakeMPVStays, "1")
+	u := newUI(t, 200, 24)
+	if err := u.library.addHistory(testVideo(5)); err != nil {
+		t.Fatal(err)
+	}
+	u.refreshLibrary()
+	u.press("esc", "4", "n")
+	u.expect("6 Mix of 5", "▌ Video number 5", "1/10")
+	u.press("G", "G")
+	u.expect("▌ Video number 23", "19/28") // goes on
+	u.press("esc")
+	u.expect("▌ Video number 5", "Filter History")
+
+	// Playing it, without one that is left out.
+	u.press("n", "j", "d", "g", "P")
+	u.waitFor(func() bool { return u.player != nil && u.player.progress.started })
+	u.expect("1 of 18, then a mix")
+	const loaded = "5 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23"
+	if got := numbers(u.queue.all); got != loaded || !u.dropped[testVideo(6).ID] {
+		t.Fatalf("queue is %s, want %s, without %v", got, loaded, u.dropped)
+	}
+	u.press("5", "G", "k", "k", "k", "k", "enter") // only four left
+	u.waitFor(func() bool { return len(u.queue.all) > 18 })
+	if got, want := numbers(u.queue.all), loaded+" 24 25 26 27 28 29 30 31 32"; got != want {
+		t.Fatalf("queue is %s, want %s", got, want)
+	}
+	if again := newApp(u.cfg, u.library); !again.endless || again.mixID != u.mixID || u.mixID == "" {
+		t.Errorf("saved as endless %t with mix %q, want %q", again.endless, again.mixID, u.mixID)
+	}
+
+	// Clearing must not fill it up again.
+	u.press("D")
+	time.Sleep(50 * time.Millisecond)
+	u.settle()
+	u.refuse("then a mix")
+	if len(u.queue.all) != 1 {
+		t.Errorf("queue is %s", numbers(u.queue.all))
+	}
+	u.press("u")
+	u.expect("then a mix")
+
+	// Any other queue may go on as well.
+	u.press("1", "/", "x", "enter", "m", "P")
+	u.waitFor(func() bool {
+		return u.player != nil && u.player.video.ID == testVideo(1).ID && u.player.progress.started
+	})
+	u.refuse("then a mix")
+	u.press("E")
+	u.expect("The queue goes on with a mix like its last video")
+	u.waitFor(func() bool { return len(u.queue.all) > 1 })
+	if got, want := numbers(u.queue.all), "1 2 3 4 6 7 8 9 10"; got != want { // but not 5, just played
+		t.Errorf("queue is %s, want %s", got, want)
+	}
+	u.press("x")
+	u.waitFor(func() bool { return u.player == nil })
+}
+
+func TestUINoMix(t *testing.T) {
+	installFakeMPV(t)
+	t.Setenv(fakeMPVStays, "1")
+	u := newUI(t, 160, 24)
+	if err := u.library.addHistory(testVideo(95)); err != nil {
+		t.Fatal(err)
+	}
+	u.refreshLibrary()
+	u.press("esc", "4", "n")
+	u.expect("YouTube has no mix for this", "There is no mix to show")
+	u.press("esc", "E", "enter")
+	u.waitFor(func() bool { return u.mixFailed != "" })
+	u.expect("Found no mix for the queue to go on with")
+	u.press("x")
+	u.waitFor(func() bool { return u.player == nil })
 }
 
 func TestUIVideoLink(t *testing.T) {
