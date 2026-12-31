@@ -239,6 +239,11 @@ func (a *app) playAll() {
 			return nil
 		})
 	}
+	fromSelected := func() {
+		v, _ := l.current()
+		videos := onlyVideos(l.visible)
+		play(videos, max(0, indexOf(videos, v.ID)))
+	}
 	switch {
 	case len(l.markedVideos()) > 0:
 		videos := l.markedVideos()
@@ -253,10 +258,10 @@ func (a *app) playAll() {
 		a.status, mix = "Loading the rest of "+l.name+"…", l.mix
 		a.complete(l, func() {
 			a.status = ""
-			play(l.visible, l.selected)
+			fromSelected()
 		})
 	default:
-		play(l.visible, l.selected)
+		fromSelected()
 	}
 }
 

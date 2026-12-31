@@ -87,7 +87,7 @@ func (a *app) toggleAllMarks() {
 	if len(a.tab.markedVideos()) > 0 {
 		a.tab.marked = nil
 	} else {
-		a.tab.marked = idSet(a.tab.visible)
+		a.tab.marked = idSet(onlyVideos(a.tab.visible))
 	}
 }
 

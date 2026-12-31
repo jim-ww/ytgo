@@ -99,6 +99,7 @@ func newApp(cfg config, lib *library) *app {
 	a.images = newImageCache(a.thumbs.sixel, a.post)
 	a.videos = newVideoCache(cfg)
 	a.tab = a.search
+	a.setSearchKind(kindAny)
 	a.refreshLibrary()
 	a.loadQueue()
 	cached := loadFeedCache(cfg.DataPath)
@@ -542,7 +543,7 @@ func (a *app) submitSearch() {
 // showVideo makes the given video the only search result.
 func (a *app) showVideo(id string) {
 	a.query = ""
-	a.setSearchKind(kindVideo)
+	a.setSearchKind(kindAny)
 	a.search.error = "This video cannot be loaded, press r to try again"
 	a.search.reset(func(ctx context.Context, _ string) (page, error) {
 		return a.youtube.video(ctx, id)
@@ -552,7 +553,11 @@ func (a *app) showVideo(id string) {
 
 func (a *app) runSearch() {
 	query, k := a.query, a.searchKind
-	a.search.empty = fmt.Sprintf("No %s found for %q", k, query)
+	what := k.String()
+	if k == kindAny {
+		what = "results"
+	}
+	a.search.empty = fmt.Sprintf("No %s found for %q", what, query)
 	a.search.error = "Search does not work right now, press r to try again. The other tabs still do."
 	a.search.reset(func(ctx context.Context, token string) (page, error) {
 		return a.youtube.search(ctx, query, k, token)

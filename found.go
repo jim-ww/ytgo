@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 )
 
@@ -13,20 +14,40 @@ const (
 	kindVideo kind = iota
 	kindPlaylist
 	kindChannel
+	kindAny // only to search for
 )
 
 // kinds holds for each kind its plural and the opaque filter that makes the API
-// search only for it.
+// search only for it, if any.
 var kinds = [...]struct{ name, params string }{
 	kindVideo:    {"videos", "EgIQAQ=="},
 	kindPlaylist: {"playlists", "EgIQAw=="},
 	kindChannel:  {"channels", "EgIQAg=="},
+	kindAny:      {"everything", ""},
 }
 
 func (k kind) String() string { return kinds[k].name }
 
 // next returns the kind after k, starting over after the last one.
 func (k kind) next() kind { return (k + 1) % kind(len(kinds)) }
+
+// label names what v is, unless it is a video.
+func (v video) label() string {
+	switch {
+	case v.kind == kindPlaylist && isMix(v.ID):
+		return "Mix"
+	case v.kind == kindPlaylist:
+		return "Playlist"
+	case v.kind == kindChannel:
+		return "Channel"
+	}
+	return ""
+}
+
+// onlyVideos returns videos without entries of other kinds.
+func onlyVideos(videos []video) []video {
+	return slices.DeleteFunc(slices.Clone(videos), func(v video) bool { return v.kind != kindVideo })
+}
 
 // hasValidID returns whether the ID of v is well-formed.
 func (v video) hasValidID() bool {
@@ -72,7 +93,7 @@ func (a *app) cycleSearchKind() {
 func (a *app) setSearchKind(k kind) {
 	a.searchKind = k
 	a.search.name = "Search"
-	if k != kindVideo {
+	if k != kindAny {
 		a.search.name += ": " + k.String()
 	}
 }

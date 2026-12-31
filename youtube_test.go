@@ -150,6 +150,37 @@ func TestSearchKinds(t *testing.T) {
 	}
 }
 
+func TestSearchArtist(t *testing.T) {
+	yt, request := serve(t, http.StatusOK, `{"contents":{"twoColumnSearchResultsRenderer":{"primaryContents":{"sectionListRenderer":{"contents":[
+		{"itemSectionRenderer":{"contents":[
+			{"officialCardViewModel":{
+				"header":{"pageHeaderViewModel":{
+					"title":{"dynamicTextViewModel":{"text":{"content":"Daft Punk "}}},
+					"image":{"contentPreviewImageViewModel":{"image":{"sources":[{"url":"avatar"}]}}},
+					"metadata":{"contentMetadataViewModel":{"metadataRows":[
+						{"metadataParts":[{"text":{"content":"@daftpunk"}}]},
+						{"metadataParts":[{"text":{"content":"7.25M subscribers"}},{"text":{"content":"352 videos"}}]}]}},
+					"rendererContext":{"commandContext":{"onTap":{"innertubeCommand":{"browseEndpoint":{"browseId":"UC_kRDKYrUlrbtrSiyu5Tflg"}}}}}}},
+				"contents":[{"horizontalShelfViewModel":{"items":[
+					{"lockupViewModel":{"contentId":"RDEMni3jl65KF37F9JYsJM8DGg","contentImage":{"collectionThumbnailViewModel":{}},
+						"metadata":{"lockupMetadataViewModel":{"title":{"content":"Mix - Daft Punk"}}}}},
+					{"lockupViewModel":{"contentId":"a5uQMwRMHcs","contentType":"LOCKUP_CONTENT_TYPE_VIDEO"}}]}}]}},
+			{"gridShelfViewModel":{}},
+			{"videoRenderer":{"videoId":"yyUHQIec83I"}}]}}]}}}}}`)
+	p, err := yt.search(t.Context(), "daft punk", kindAny, "")
+	want := []video{
+		{kind: kindChannel, ID: "UC_kRDKYrUlrbtrSiyu5Tflg", Title: "Daft Punk", Channel: "@daftpunk", ChannelID: "UC_kRDKYrUlrbtrSiyu5Tflg", Views: "7.25M subscribers", Thumbnail: "avatar"},
+		{kind: kindPlaylist, ID: "RDEMni3jl65KF37F9JYsJM8DGg", Title: "Mix - Daft Punk"},
+		{ID: "yyUHQIec83I"},
+	}
+	if err != nil || !slices.Equal(p.videos, want) {
+		t.Errorf("got %+v, %v, want %+v", p.videos, err, want)
+	}
+	if params, ok := (*request)["params"]; ok {
+		t.Errorf("sent params %v", params)
+	}
+}
+
 const playlistResponse = `{"metadata":{"playlistMetadataRenderer":{"title":"Talks"}},
 	"contents":{"twoColumnBrowseResultsRenderer":{"tabs":[{"tabRenderer":{"content":{"sectionListRenderer":{"contents":[{"itemSectionRenderer":{"contents":[
 	{"lockupViewModel":{
@@ -334,6 +365,20 @@ func TestLive(t *testing.T) {
 		complete(t, p.videos, err)
 		p, err = yt.search(t.Context(), "golang", kindVideo, p.next)
 		complete(t, p.videos, err)
+	})
+	t.Run("everything", func(t *testing.T) {
+		t.Setenv("PATH", "")
+		p, err := yt.search(t.Context(), "daft punk", kindAny, "")
+		complete(t, onlyVideos(p.videos), err)
+		labels := ""
+		for _, v := range p.videos {
+			labels += v.label() + " "
+		}
+		if !strings.Contains(labels, "Channel Mix") {
+			t.Errorf("neither channel nor mix of the artist, only %q", labels)
+		}
+		p, err = yt.search(t.Context(), "daft punk", kindAny, p.next)
+		complete(t, onlyVideos(p.videos), err)
 	})
 	for _, k := range []kind{kindPlaylist, kindChannel} {
 		t.Run(k.String(), func(t *testing.T) {

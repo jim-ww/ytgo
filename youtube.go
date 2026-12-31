@@ -122,17 +122,20 @@ func newYouTube(cfg config) *youtube {
 	return y
 }
 
-// search returns what matches query, all of the given kind. A non-empty token
+// search returns what matches query, of the given kind. A non-empty token
 // fetches a later page.
 func (y *youtube) search(ctx context.Context, query string, k kind, token string) (page, error) {
 	if token != "" {
 		return y.call(ctx, "search", map[string]any{"continuation": token})
 	}
-	req := map[string]any{"query": query, "params": kinds[k].params}
+	req := map[string]any{"query": query}
+	if params := kinds[k].params; params != "" {
+		req["params"] = params
+	}
 	p, err := y.call(ctx, "search", req)
 	if ytdlpMayHelp(err) {
 		source := fmt.Sprintf("ytsearch%d:%s", ytdlpVideos, query)
-		if k != kindVideo {
+		if k == kindPlaylist || k == kindChannel { // it finds nothing else along with videos
 			source = youtubeURL + "/results?" + url.Values{"search_query": {query}, "sp": {kinds[k].params}}.Encode()
 		}
 		if p, err = y.askYTDLP(ctx, source, ytdlpVideos, err); err == nil {
@@ -537,6 +540,7 @@ type item struct {
 	MixVideo *videoRenderer   `json:"playlistPanelVideoRenderer"`
 	Channel  *channelRenderer `json:"channelRenderer"`
 	Lockup   *lockup          `json:"lockupViewModel"`
+	Card     *artistCard      `json:"officialCardViewModel"`
 }
 
 func (p *page) add(items []item) {
@@ -560,6 +564,16 @@ func (p *page) add(items []item) {
 			p.addVideo(it.Lockup.video())
 		case it.Lockup != nil && it.Lockup.Image.Collection != nil:
 			p.addVideo(it.Lockup.playlist())
+		case it.Card != nil:
+			p.addVideo(it.Card.channel())
+			for _, shelf := range it.Card.Contents {
+				for _, it := range shelf.Shelf.Items {
+					// Its videos are among the other results, if they match.
+					if it.Lockup != nil && it.Lockup.Image.Collection != nil {
+						p.addVideo(it.Lockup.playlist())
+					}
+				}
+			}
 		default:
 			p.unknown++
 		}
@@ -654,14 +668,14 @@ type channelRenderer struct {
 }
 
 func (r *channelRenderer) video() video {
-	v := video{
-		kind:      kindChannel,
-		ID:        r.ID,
-		Title:     r.Title.String(),
-		ChannelID: r.ID,
-		Thumbnail: r.Thumbnail.Images.largest(),
-	}
-	for _, s := range []string{r.Videos.String(), r.Subscribers.String()} {
+	return channelEntry(r.ID, r.Title.String(), r.Thumbnail.Images, r.Videos.String(), r.Subscribers.String())
+}
+
+// channelEntry returns a channel as an entry of a list. Of the details, it finds
+// the handle and the subscribers.
+func channelEntry(id, name string, avatar images, details ...string) video {
+	v := video{kind: kindChannel, ID: id, Title: name, ChannelID: id, Thumbnail: avatar.largest()}
+	for _, s := range details {
 		switch {
 		case strings.HasPrefix(s, "@"):
 			v.Channel = s
@@ -670,6 +684,67 @@ func (r *channelRenderer) video() video {
 		}
 	}
 	return v
+}
+
+// artistCard is what a search for a musician shows first, with their channel and
+// mix.
+type artistCard struct {
+	Header struct {
+		Model struct {
+			Title struct {
+				Model struct {
+					Text content `json:"text"`
+				} `json:"dynamicTextViewModel"`
+			} `json:"title"`
+			Image struct {
+				Model struct {
+					Image struct {
+						Sources images `json:"sources"`
+					} `json:"image"`
+				} `json:"contentPreviewImageViewModel"`
+			} `json:"image"`
+			Metadata metadataRows `json:"metadata"`
+			Renderer struct {
+				Command struct {
+					OnTap struct {
+						Command struct {
+							Browse struct {
+								ID string `json:"browseId"`
+							} `json:"browseEndpoint"`
+						} `json:"innertubeCommand"`
+					} `json:"onTap"`
+				} `json:"commandContext"`
+			} `json:"rendererContext"`
+		} `json:"pageHeaderViewModel"`
+	} `json:"header"`
+	Contents []struct {
+		Shelf struct {
+			Items []item `json:"items"`
+		} `json:"horizontalShelfViewModel"`
+	} `json:"contents"`
+}
+
+func (c *artistCard) channel() video {
+	h := &c.Header.Model
+	var details []string
+	for _, row := range h.Metadata.Model.Rows {
+		for _, part := range row.Parts {
+			details = append(details, part.Text.Content)
+		}
+	}
+	// The name may end in the space for a badge.
+	name := strings.TrimSpace(h.Title.Model.Text.Content)
+	return channelEntry(h.Renderer.Command.OnTap.Command.Browse.ID, name, h.Image.Model.Image.Sources, details...)
+}
+
+type metadataRows struct {
+	Model struct {
+		Rows []struct {
+			Parts []struct {
+				Text content `json:"text"`
+			} `json:"metadataParts"`
+		} `json:"metadataRows"`
+	} `json:"contentMetadataViewModel"`
 }
 
 // lockup is a video as found on the pages of channels and playlists, or a
@@ -687,16 +762,8 @@ type lockup struct {
 	} `json:"contentImage"`
 	Metadata struct {
 		Model struct {
-			Title    content `json:"title"`
-			Metadata struct {
-				Model struct {
-					Rows []struct {
-						Parts []struct {
-							Text content `json:"text"`
-						} `json:"metadataParts"`
-					} `json:"metadataRows"`
-				} `json:"contentMetadataViewModel"`
-			} `json:"metadata"`
+			Title    content      `json:"title"`
+			Metadata metadataRows `json:"metadata"`
 		} `json:"lockupMetadataViewModel"`
 	} `json:"metadata"`
 }
@@ -770,13 +837,17 @@ func (l *lockup) channel() channel {
 
 func (l *lockup) playlist() video {
 	ch, thumbnail := l.channel(), &l.Image.Collection.Primary.Thumbnail
+	size := thumbnail.badge()
+	if isMix(l.ID) {
+		size = "" // it has none
+	}
 	return video{
 		kind:      kindPlaylist,
 		ID:        l.ID,
 		Title:     l.Metadata.Model.Title.Content,
 		Channel:   ch.Name,
 		ChannelID: ch.ID,
-		Duration:  thumbnail.badge(),
+		Duration:  size,
 		Thumbnail: thumbnail.Image.Sources.largest(),
 	}
 }

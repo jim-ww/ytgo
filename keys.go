@@ -82,7 +82,7 @@ func (a *app) bindings() []binding {
 
 	all := []binding{
 		{keys: []string{"enter", "l", "right"}, help: "open playlist, in the list of them", hint: "open", off: notPlaylists, run: a.openPlaylist},
-		{keys: []string{"enter", "l", "right"}, help: "open playlist or channel, when searching for them", hint: "open", off: !notPlaylists || current.kind == kindVideo, run: withVideo(a.openFound)},
+		{keys: []string{"enter", "l", "right"}, help: "open playlist or channel, in search results", hint: "open", off: !notPlaylists || current.kind == kindVideo, run: withVideo(a.openFound)},
 		{keys: playKeys, video: true, help: "play now, before the rest of the queue", hint: "play", run: withVideo(func(v video) { a.playNow(v) })},
 		{keys: []string{"P"}, help: "play all of the list, or the marked videos, instead of the queue", hint: "play all", off: !playable || a.tab == a.queue, run: a.playAll},
 		{keys: []string{"e"}, help: "add to the end of the queue", hint: "add to queue", off: !playable || a.tab == a.queue, run: a.enqueue},
@@ -118,7 +118,7 @@ func (a *app) bindings() []binding {
 		{keys: []string{"r"}, help: "load title and thumbnail again, in history and playlists", hint: "reload", off: !saved, run: withVideo(a.refetch)},
 
 		{keys: []string{"/", "i"}, help: "search, or filter outside the search tab", hint: "search", run: func() { a.typing = true }},
-		{keys: []string{"f", "ctrl+t"}, help: "search for videos, playlists or channels", hint: "search " + a.searchKind.next().String(), off: a.tab != a.search, run: a.cycleSearchKind},
+		{keys: []string{"f", "ctrl+t"}, help: "search only for videos, playlists or channels, or for everything", hint: "search " + a.searchKind.next().String(), off: a.tab != a.search, run: a.cycleSearchKind},
 		{keys: []string{"?"}, help: "show this help", hint: "help", run: a.showHelp},
 		{keys: []string{"q"}, help: "quit", hint: "quit", run: func() { a.quitting = true }},
 		{keys: []string{"y"}, online: true, help: "copy link", hint: "copy link", run: withVideo(a.copyLink)},

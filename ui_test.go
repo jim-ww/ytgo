@@ -238,6 +238,13 @@ func fakeYouTube(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	from, to, items := 1, 20, []string{}
+	if req.Query == "daft punk" && req.Params == "" {
+		items = append(items,
+			`{"lockupViewModel":{"contentId":"RDEMartist0000","contentImage":{"collectionThumbnailViewModel":{}},
+				"metadata":{"lockupMetadataViewModel":{"title":{"content":"Mix - Daft Punk"}}}}}`,
+			`{"gridShelfViewModel":{}}`,
+			`{"channelRenderer":{"channelId":"UC0000000000000000000001","title":{"simpleText":"Daft Punk"}}}`)
+	}
 	if req.Continuation != "" {
 		from, to = 21, 25
 	}
@@ -438,6 +445,8 @@ func TestUISearchKinds(t *testing.T) {
 	log := installFakeMPV(t)
 	u := newUI(t, 160, 20)
 	u.press("/", "ctrl+t")
+	u.expect("1 Search: videos", "Search YouTube for videos")
+	u.press("ctrl+t")
 	u.expect("1 Search: playlists", "Search YouTube for playlists", "ctrl+t search channels")
 	u.press("golang", "enter")
 	u.expect("▌ Playlist number 0", "1/2", "enter open", "f search channels")
@@ -452,7 +461,7 @@ func TestUISearchKinds(t *testing.T) {
 	u.expect("▌ Playlist number 1")
 
 	u.press("f") // with the same query
-	u.expect("1 Search: channels", "▌ Found channel 0", "@found0 · 1K subscribers", "f search videos")
+	u.expect("1 Search: channels", "▌ Found channel 0", "@found0 · 1K subscribers", "f search everything")
 	u.press("s")
 	u.expect("Subscribed to Found channel 0", "@found0 (subscribed)")
 	u.click(5, listTop+itemHeight)
@@ -462,8 +471,34 @@ func TestUISearchKinds(t *testing.T) {
 	u.expect("Copied https://www.youtube.com/channel/UC0000000000000000000001")
 
 	u.press("f")
-	u.expect("▌ Video number 1", "enter play")
+	u.expect("▌ Video number 1", "enter play", "f search videos")
 	u.refuse("Search: ")
+}
+
+func TestUISearchEverything(t *testing.T) {
+	installFakeMPV(t)
+	t.Setenv(fakeMPVStays, "1")
+	u := newUI(t, 160, 24)
+	u.press("/", "daft punk", "enter")
+	u.expect("▌ Mix - Daft Punk", "  Mix", "  Channel", "Video number 1", "1/22", "enter open")
+
+	// Keys for whole lists are only for the videos.
+	u.press("j", "j", "M")
+	u.expect("20 marked")
+	u.refuse("● Mix", "● Daft Punk")
+	u.press("esc", "j", "P")
+	u.waitFor(func() bool { return u.player != nil && u.player.progress.started })
+	u.expect("· 2 of 20: Video number 2")
+	u.press("x")
+	u.waitFor(func() bool { return u.player == nil })
+
+	u.press("g", "P")
+	u.waitFor(func() bool { return u.player != nil && u.player.progress.started })
+	u.expect("1 of 10, then a mix")
+	u.press("x")
+	u.waitFor(func() bool { return u.player == nil })
+	u.press("j", "enter")
+	u.expect("6 Daft Punk", "Video number 1")
 }
 
 func TestUICopyPlaylist(t *testing.T) {
@@ -482,7 +517,7 @@ func TestUICopyPlaylist(t *testing.T) {
 	}
 
 	// From the search results, under a name that is taken.
-	u.press("esc", "/", "ctrl+u", "ctrl+t", "x", "enter", "C", "ctrl+u", "Title of PL0000000001", "enter")
+	u.press("esc", "/", "ctrl+u", "ctrl+t", "ctrl+t", "x", "enter", "C", "ctrl+u", "Title of PL0000000001", "enter")
 	u.expect("there already is a playlist")
 	u.press("C", "ctrl+u", "Mix", "enter")
 	u.waitFor(copied)
@@ -648,7 +683,7 @@ func TestUIVideoLink(t *testing.T) {
 	u.press("/", "ctrl+u", "youtube.com/shorts/"+testVideo(99).ID, "enter") // without details
 	u.expect("▌ New title", "New name", "1/1")
 	u.press("f")
-	u.expect("1 Search: playlists", "Press / to search YouTube")
+	u.expect("1 Search: videos", "Press / to search YouTube")
 
 	u.press("/", "ctrl+u", "https://youtu.be/"+failingVideo, "enter")
 	u.expect("no longer on YouTube", "This video cannot be loaded", "r try again")
@@ -1230,7 +1265,7 @@ func TestUIQueuePlaylists(t *testing.T) {
 	u.refreshLibrary()
 	u.press("3", "j", "e")
 	u.expect("Added 2 videos to the queue")
-	u.press("1", "/", "ctrl+u", "ctrl+t", "x", "enter", "e")
+	u.press("1", "/", "ctrl+u", "ctrl+t", "ctrl+t", "x", "enter", "e")
 	u.waitFor(func() bool { return len(u.queue.all) > 2 })
 	u.expect("Added 23 videos to the queue")
 }

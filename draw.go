@@ -144,7 +144,7 @@ func (a *app) drawInput(lay layout) {
 	switch a.tab {
 	case a.search:
 		placeholder = "Search YouTube, or enter a link or @channel"
-		if a.searchKind != kindVideo {
+		if a.searchKind != kindAny {
 			placeholder = "Search YouTube for " + a.searchKind.String()
 			if a.searchKind == kindChannel {
 				placeholder += ", or enter a @name"
@@ -234,6 +234,9 @@ func (a *app) drawList(lay layout) {
 			}
 			x = a.print(x, y+1, lay.listWidth-x, state, styleSelected)
 		}
+		if label := v.label(); label != "" && l == a.search && a.searchKind == kindAny {
+			x = a.print(x, y+1, lay.listWidth-x, label+" ", styleAccent)
+		}
 		if a.library.isSaved(v.ID) {
 			x = a.print(x, y+1, lay.listWidth-x, "★ ", styleSaved)
 		}
@@ -300,7 +303,7 @@ func (a *app) drawPreview(lay layout, v video) thumbnail {
 	if sub := a.library.subscription(v.ChannelID); sub != nil {
 		name = joinNonEmpty(" ", name, "("+joinNonEmpty(": ", "subscribed", strings.Join(sub.Tags, ", "))+")")
 	}
-	for _, s := range []string{name, v.Duration, v.Views, v.age()} {
+	for _, s := range []string{v.label(), name, v.Duration, v.Views, v.age()} {
 		if s != "" && y < bottom {
 			a.print(area.x, y, area.width, s, styleText)
 			y++
