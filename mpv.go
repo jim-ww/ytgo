@@ -21,7 +21,7 @@ const (
 
 // playback is an mpv process.
 type playback struct {
-	video     video
+	videos    []video // played one after another
 	audioOnly bool
 	stopped   bool     // by the user, so its exit status is meaningless
 	progress  progress // as last seen by the UI
@@ -34,13 +34,14 @@ type playback struct {
 
 // progress is how far a playback got.
 type progress struct {
+	index              int // into videos
 	started            bool
 	paused             bool
 	position, duration int // in seconds, 0 if unknown
 }
 
-// mpvArgs returns the options that depend on cfg and v, and the URL.
-func mpvArgs(cfg config, v video) []string {
+// mpvArgs returns the options that depend on cfg, and what to play.
+func mpvArgs(cfg config, videos []video) []string {
 	var args []string
 	switch {
 	case cfg.CookiesFile != "":
@@ -48,16 +49,20 @@ func mpvArgs(cfg config, v video) []string {
 	case cfg.CookiesFromBrowser != "":
 		args = append(args, "--ytdl-raw-options-append=cookies-from-browser="+cfg.CookiesFromBrowser)
 	}
-	if v.Position > 0 && cfg.Resume {
-		args = append(args, fmt.Sprintf("--start=%d", v.Position))
+	for _, v := range videos {
+		if v.Position > 0 && cfg.Resume {
+			args = append(args, "--{", fmt.Sprintf("--start=%d", v.Position), v.url(), "--}")
+		} else {
+			args = append(args, v.url())
+		}
 	}
-	return append(args, "--", v.url())
+	return args
 }
 
 // startPlayback launches mpv without attaching it to the terminal. It calls
 // notify from another goroutine whenever the progress changes.
-func startPlayback(cfg config, v video, audioOnly bool, notify func(progress)) (*playback, error) {
-	p := &playback{video: v, audioOnly: audioOnly}
+func startPlayback(cfg config, videos []video, audioOnly bool, notify func(progress)) (*playback, error) {
+	p := &playback{videos: videos, audioOnly: audioOnly}
 	p.cmd = exec.Command("mpv", "--msg-level=all=error")
 	if audioOnly {
 		p.cmd.Args = append(p.cmd.Args, "--no-video")
@@ -70,16 +75,16 @@ func startPlayback(cfg config, v video, audioOnly bool, notify func(progress)) (
 
 // startInTerminal is like startPlayback, but renders the video as text in the
 // current terminal.
-func startInTerminal(cfg config, v video, notify func(progress)) (*playback, error) {
+func startInTerminal(cfg config, videos []video, notify func(progress)) (*playback, error) {
 	title := strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) {
 			return -1
 		}
 		return r
-	}, v.Title)
+	}, videos[0].Title)
 	fmt.Printf("Loading %s…\n", title)
 
-	p := &playback{video: v}
+	p := &playback{videos: videos}
 	// Messages would mix with the video, so they come through the connection.
 	p.cmd = exec.Command("mpv", "--really-quiet", "--vo=tct")
 	p.cmd.Stdin, p.cmd.Stdout, p.cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
@@ -92,7 +97,7 @@ func (p *playback) start(cfg config, notify func(progress)) error {
 		p.conn = conn
 		defer started()
 	}
-	p.cmd.Args = append(p.cmd.Args, mpvArgs(cfg, p.video)...)
+	p.cmd.Args = append(p.cmd.Args, mpvArgs(cfg, p.videos)...)
 	if err := p.cmd.Start(); err != nil {
 		if conn != nil {
 			conn.Close()
@@ -137,6 +142,9 @@ func (p *playback) wait() error {
 	return err
 }
 
+// current returns the video that p has got to.
+func (p *playback) current() video { return p.videos[min(p.progress.index, len(p.videos)-1)] }
+
 // stop makes mpv quit, by force if it does not react.
 func (p *playback) stop() {
 	p.stopped = true
@@ -163,11 +171,11 @@ func mpvCommand(w io.Writer, id int, command ...any) error {
 // mpv hangs when the connection is full. So this asks for the position instead
 // of having mpv report it for every frame.
 func watch(conn io.ReadWriter, notify func(progress), complain func(string)) {
-	const positionID = 1
+	const positionID, durationID = 1, 2
 	mpvCommand(conn, 0, "disable_event", "all")
 	mpvCommand(conn, 0, "enable_event", "log-message")
-	mpvCommand(conn, 0, "observe_property", 1, "duration")
-	mpvCommand(conn, 0, "observe_property", 2, "pause")
+	mpvCommand(conn, 0, "observe_property", 1, "pause")
+	mpvCommand(conn, 0, "observe_property", 2, "playlist-pos")
 
 	stop := make(chan struct{})
 	defer close(stop)
@@ -177,6 +185,7 @@ func watch(conn io.ReadWriter, notify func(progress), complain func(string)) {
 		for {
 			select {
 			case <-ticker.C:
+				mpvCommand(conn, durationID, "get_property", "duration")
 				mpvCommand(conn, positionID, "get_property", "time-pos")
 			case <-stop:
 				return
@@ -203,10 +212,13 @@ func watch(conn io.ReadWriter, notify func(progress), complain func(string)) {
 		now := last
 		switch data := msg.Data.(type) {
 		case float64:
-			if msg.RequestID == positionID {
+			switch {
+			case msg.RequestID == positionID:
 				now.position, now.started = int(data), true
-			} else if msg.Name == "duration" {
+			case msg.RequestID == durationID:
 				now.duration = int(data)
+			case msg.Name == "playlist-pos" && data >= 0 && int(data) != last.index:
+				now = progress{index: int(data), paused: last.paused}
 			}
 		case bool:
 			if msg.Name == "pause" {

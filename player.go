@@ -2,25 +2,40 @@ package main
 
 import "slices"
 
-func (a *app) play(v video, audioOnly bool) {
-	if watched := a.library.watched(v.ID); watched != nil {
-		v.Position = watched.Position
+// maxQueue limits how many videos to hand to mpv at once.
+const maxQueue = 500
+
+// playFrom plays the selected video and those below it.
+func (a *app) playFrom(audioOnly bool) {
+	if len(a.tab.visible) > 0 {
+		videos := a.tab.visible[a.tab.selected:]
+		a.play(slices.Clone(videos[:min(len(videos), maxQueue)]), audioOnly)
 	}
-	if !a.report(a.library.addHistory(v)) {
+}
+
+// play plays videos one after another.
+func (a *app) play(videos []video, audioOnly bool) {
+	for i := range videos {
+		videos[i].Position = 0
+		if watched := a.library.watched(videos[i].ID); watched != nil {
+			videos[i].Position = watched.Position
+		}
+	}
+	if !a.report(a.library.addHistory(videos[0])) {
 		return
 	}
 	a.refreshLibrary()
 
 	if a.cfg.TerminalVideo && !audioOnly {
-		a.playInTerminal(v)
+		a.playInTerminal(videos)
 		return
 	}
 	if audioOnly {
 		a.stopAudio()
 	}
 	var p *playback
-	p, err := startPlayback(a.cfg, v, audioOnly, func(now progress) {
-		a.post(func() { p.progress = now })
+	p, err := startPlayback(a.cfg, videos, audioOnly, func(now progress) {
+		a.post(func() { a.progressed(p, now) })
 	})
 	if !a.report(err) {
 		return
@@ -32,12 +47,12 @@ func (a *app) play(v video, audioOnly bool) {
 	}()
 }
 
-func (a *app) playInTerminal(v video) {
+func (a *app) playInTerminal(videos []video) {
 	if !a.report(a.screen.Suspend()) {
 		return
 	}
-	var last progress
-	p, err := startInTerminal(a.cfg, v, func(now progress) { last = now })
+	var seen []progress // to catch up with, as nothing else runs until then
+	p, err := startInTerminal(a.cfg, videos, func(now progress) { seen = append(seen, now) })
 	if err == nil {
 		err = p.wait()
 	}
@@ -50,8 +65,22 @@ func (a *app) playInTerminal(v video) {
 		a.report(err)
 		return
 	}
-	p.progress = last
+	for _, now := range seen {
+		a.progressed(p, now)
+	}
 	a.playbackEnded(p, err)
+}
+
+// progressed notes the progress of p, and what it plays next in the history.
+func (a *app) progressed(p *playback, now progress) {
+	next := now.index != p.progress.index
+	if next {
+		a.savePosition(p)
+	}
+	p.progress = now
+	if next && a.report(a.library.addHistory(p.current())) {
+		a.refreshLibrary()
+	}
 }
 
 func (a *app) playbackEnded(p *playback, err error) {
@@ -67,7 +96,7 @@ func (a *app) savePosition(p *playback) {
 	if !p.progress.started || p.progress.duration == 0 {
 		return
 	}
-	if a.report(a.library.setPosition(p.video.ID, resumePosition(p.progress))) {
+	if a.report(a.library.setPosition(p.current().ID, resumePosition(p.progress))) {
 		a.refreshLibrary()
 	}
 }

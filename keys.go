@@ -51,7 +51,7 @@ func (a *app) bindings() []binding {
 	notFeed, notPlaylist := a.tab != a.subscriptions, a.tab != a.playlist
 
 	return []binding{
-		{keys: []string{"enter", " ", "l", "right"}, help: "play video", hint: "play", run: withVideo(func(v video) { a.play(v, false) })},
+		{keys: []string{"enter", " ", "l", "right"}, help: "play video", hint: "play", run: withVideo(func(v video) { a.play([]video{v}, false) })},
 		{keys: []string{"x"}, help: "stop playback", hint: "stop", off: len(a.playing) == 0, run: a.stopPlayback},
 
 		{keys: []string{"T"}, help: "choose which tag subscriptions show", hint: "tags", off: notFeed, run: a.pickFeedTag},
@@ -66,9 +66,11 @@ func (a *app) bindings() []binding {
 		{keys: []string{"?"}, help: "show this help", hint: "help", run: a.showHelp},
 		{keys: []string{"q"}, help: "quit", hint: "quit", run: func() { a.quitting = true }},
 		{keys: []string{"y"}, help: "copy link", hint: "copy link", run: withVideo(a.copyLink)},
-		{keys: []string{"a"}, help: "play audio only", hint: "audio", run: withVideo(func(v video) { a.play(v, true) })},
+		{keys: []string{"a"}, help: "play audio only", hint: "audio", run: withVideo(func(v video) { a.play([]video{v}, true) })},
 		{keys: []string{"w"}, help: "add to or remove from watch later", hint: "watch later", run: withVideo(a.toggleWatchLater)},
 		{keys: []string{"p"}, help: "add to playlist, or to a new one", hint: "add to playlist", run: withVideo(a.pickPlaylistFor)},
+		{keys: []string{"P"}, help: "play this video and all below it", hint: "play all", run: func() { a.playFrom(false) }},
+		{keys: []string{"A"}, help: "the same, audio only", run: func() { a.playFrom(true) }},
 		{keys: []string{"c"}, help: "open channel", hint: "channel", run: withVideo(func(v video) { a.openChannel(channel{ID: v.ChannelID, Name: v.Channel}) })},
 		{keys: []string{"s"}, help: "subscribe to channel, or unsubscribe", hint: "subscribe", run: withChannel(a.toggleSubscription)},
 		{keys: []string{"t"}, help: "tag channel", hint: "tag channel", run: withChannel(a.pickTagsFor)},

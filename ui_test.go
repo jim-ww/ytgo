@@ -37,13 +37,14 @@ func fakeMPV(log string, args []string) int {
 		fmt.Println("cannot play this")
 		return 2
 	}
-	return fakePlayback()
+	return fakePlayback(strings.Count(strings.Join(args, " "), "https:"))
 }
 
 // fakePlayback pretends to be 42 seconds into a video of 100 until told to
-// quit.
-func fakePlayback() int {
+// quit. With several videos, it soon skips to the second one.
+func fakePlayback(videos int) int {
 	conn := os.NewFile(3, "ipc")
+	os.NewFile(4, "other end").Close() // to exit along with the test
 	for lines := bufio.NewScanner(conn); lines.Scan(); {
 		var req struct {
 			Command []any
@@ -55,10 +56,13 @@ func fakePlayback() int {
 		switch fmt.Sprintf("%v", req.Command) {
 		case "[quit]":
 			return 0
-		case "[observe_property 1 duration]":
-			fmt.Fprintln(conn, `{"event":"property-change","id":1,"name":"duration","data":100.5}`)
+		case "[get_property duration]":
+			fmt.Fprintf(conn, `{"request_id":%d,"error":"success","data":100.5}`+"\n", req.ID)
 		case "[get_property time-pos]":
 			fmt.Fprintf(conn, `{"request_id":%d,"error":"success","data":42.7}`+"\n", req.ID)
+			if videos > 1 {
+				fmt.Fprintln(conn, `{"event":"property-change","id":2,"name":"playlist-pos","data":1}`)
+			}
 		default:
 			fmt.Fprintf(conn, `{"request_id":%d,"error":"success"}`+"\n", req.ID)
 		}
@@ -379,6 +383,30 @@ func TestUIPlay(t *testing.T) {
 	if args, err := os.ReadFile(log); err != nil || !strings.Contains(string(args), "--start=42") {
 		t.Errorf("resumed with %q, %v", args, err)
 	}
+}
+
+func TestUIPlayAll(t *testing.T) {
+	log := installFakeMPV(t)
+	u := newUI(t, 100, 20)
+	u.press("/", "x", "enter", "G", "k", "k", "A")
+	u.expect("Starting audio 1 of 8: Video number 18")
+	u.waitFor(func() bool { return u.playing[0].progress.index == 1 && u.playing[0].progress.started })
+	u.expect("Playing audio 2 of 8 0:42 / 1:40: Video number 19", "▶ 0:42 ")
+	u.press("x")
+	u.waitFor(func() bool { return len(u.playing) == 0 })
+	if got, want := ids(u.library.History), testVideo(19).ID+testVideo(18).ID; got != want {
+		t.Errorf("history = %s, want %s", got, want)
+	}
+
+	u.press("4", "P")
+	u.waitFor(func() bool { return u.playing[0].progress.started })
+	args, err := os.ReadFile(log)
+	want := strings.Join([]string{"--{", "--start=42", testVideo(19).url(), "--}", "--{", "--start=42", testVideo(18).url(), "--}"}, "\n")
+	if err != nil || !strings.HasSuffix(string(args), want) {
+		t.Errorf("mpv was called with %q, %v, want %q at the end", args, err, want)
+	}
+	u.press("x")
+	u.waitFor(func() bool { return len(u.playing) == 0 })
 }
 
 // The UI has to draw at any size, whatever is on it.

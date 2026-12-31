@@ -294,7 +294,7 @@ func (a *app) drawStatus(lay layout) {
 			s = "(" + strconv.Itoa(n) + ") " + s
 		}
 		x := a.print(1, y, right-2, s, styleAccent)
-		a.print(x, y, right-1-x, p.video.Title, styleAccent)
+		a.print(x, y, right-1-x, p.current().Title, styleAccent)
 	}
 }
 
@@ -310,6 +310,9 @@ func (p *playback) describe() string {
 	}
 	if p.audioOnly {
 		s += " audio"
+	}
+	if n := len(p.videos); n > 1 {
+		s += fmt.Sprintf(" %d of %d", p.progress.index+1, n)
 	}
 	if now.started {
 		s += " " + cmp.Or(formatDuration(int64(now.position)), "0:00")

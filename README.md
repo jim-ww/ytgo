@@ -41,6 +41,7 @@ Press `?` for all keys. The most important ones:
 | --- | --- |
 | `/` | search, or filter the list in other tabs |
 | `enter`, `a` | play video, play audio only |
+| `P`, `A` | play the video and all below it, audio only |
 | `x` | stop playback |
 | `1`-`5`, `tab` | switch tab |
 | `s`, `t` | subscribe to the channel, tag it |

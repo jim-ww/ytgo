@@ -334,7 +334,7 @@ func (a *app) click(x, y int, when time.Time) {
 	a.moveTo(i)
 	if v, ok := a.tab.current(); ok && double {
 		a.lastClick = time.Time{}
-		a.play(v, false)
+		a.play([]video{v}, false)
 	}
 }
 

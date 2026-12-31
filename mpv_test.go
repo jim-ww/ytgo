@@ -12,14 +12,16 @@ func TestWatch(t *testing.T) {
 	go io.Copy(io.Discard, mpv) // the commands
 	go func() {
 		io.WriteString(mpv, `{"request_id":0,"error":"success"}
-{"event":"property-change","id":1,"name":"duration"}
-{"event":"property-change","id":1,"name":"duration","data":100.5}
+{"request_id":2,"error":"property unavailable"}
+{"request_id":2,"error":"success","data":100.5}
 {"event":"log-message","prefix":"cplayer","level":"error","text":"Oh no\n"}
 {"request_id":1,"error":"property unavailable"}
 {"request_id":1,"error":"success","data":42.7}
 {"request_id":1,"error":"success","data":42.9}
-{"event":"property-change","id":2,"name":"pause","data":true}
-{"event":"property-change","id":1,"name":"duration"}
+{"event":"property-change","id":1,"name":"pause","data":true}
+{"event":"property-change","id":2,"name":"playlist-pos","data":-1}
+{"event":"property-change","id":2,"name":"playlist-pos","data":0}
+{"event":"property-change","id":2,"name":"playlist-pos","data":1}
 `)
 		mpv.Close()
 	}()
@@ -30,6 +32,7 @@ func TestWatch(t *testing.T) {
 		{duration: 100},
 		{duration: 100, started: true, position: 42},
 		{duration: 100, started: true, position: 42, paused: true},
+		{index: 1, paused: true},
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("got %+v, want %+v", got, want)
