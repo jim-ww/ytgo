@@ -177,6 +177,13 @@ func (a *app) handleEvent(ev tcell.Event) {
 
 func (a *app) handleInputKey(key string, ev *tcell.EventKey) {
 	switch key {
+	case "tab", "right", "ctrl+f", "end", "ctrl+e":
+		if search, _ := a.suggestion(); search != "" {
+			a.search.input.set(search)
+			return
+		}
+	}
+	switch key {
 	case "enter":
 		if a.tab != a.search {
 			a.typing = false
@@ -202,6 +209,26 @@ func (a *app) handleInputKey(key string, ev *tcell.EventKey) {
 			a.inputChanged()
 		}
 	}
+}
+
+// suggestion returns the latest search that starts with what is typed, and the
+// part of it that is missing.
+func (a *app) suggestion() (search, rest string) {
+	in := &a.search.input
+	n := len(in.text)
+	if !a.typing || a.tab != a.search || !a.cfg.SearchHistory || n == 0 || in.cursor < n {
+		return "", ""
+	}
+	searches := a.library.Searches
+	if i := a.recalled; i > 0 && i <= len(searches) && searches[i-1] == in.String() {
+		return "", "" // just recalled, not typed
+	}
+	for _, s := range searches {
+		if r := []rune(s); len(r) > n && strings.EqualFold(string(r[:n]), in.String()) {
+			return s, string(r[n:])
+		}
+	}
+	return "", ""
 }
 
 // recallSearch replaces the query with one that is step searches older, or

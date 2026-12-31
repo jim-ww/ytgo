@@ -98,3 +98,39 @@ func TestFeedTags(t *testing.T) {
 	a.showFeed(a.feed)
 	check("3", "Subscriptions: untagged")
 }
+
+func TestSuggestion(t *testing.T) {
+	lib := &library{Searches: []string{"Go tips", "golang", "über"}}
+	tests := []struct {
+		typed        string
+		search, rest string
+	}{
+		{"", "", ""},
+		{"go", "Go tips", " tips"},
+		{"gol", "golang", "ang"},
+		{"golang", "", ""},
+		{"Ü", "über", "ber"},
+		{"x", "", ""},
+	}
+	for _, tt := range tests {
+		a := newApp(config{SearchHistory: true}, lib)
+		a.typing = true
+		a.search.input.set(tt.typed)
+		if search, rest := a.suggestion(); search != tt.search || rest != tt.rest {
+			t.Errorf("%q suggests %q, %q, want %q, %q", tt.typed, search, rest, tt.search, tt.rest)
+		}
+	}
+
+	a := newApp(config{SearchHistory: true}, lib)
+	a.typing = true
+	a.search.input.set("go")
+	a.search.input.handle("left")
+	if search, _ := a.suggestion(); search != "" {
+		t.Errorf("suggests %q within the text", search)
+	}
+	a.search.input.handle("end")
+	a.cfg.SearchHistory = false
+	if search, _ := a.suggestion(); search != "" {
+		t.Errorf("suggests %q with the history disabled", search)
+	}
+}

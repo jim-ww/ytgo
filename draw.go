@@ -49,6 +49,7 @@ var helpKeys = [][2]string{
 	{"d", "remove from history or playlist"},
 	{"/", "search, or filter outside the search tab"},
 	{"↑ ↓", "go through past searches, in the search field"},
+	{"tab →", "complete a past search, in the search field"},
 	{"esc", "clear filter, close channel"},
 	{"tab, 1-5", "switch tab"},
 	{"j k ↓ ↑", "move"},
@@ -164,11 +165,14 @@ func (a *app) drawInput(lay layout) {
 	case a.channel:
 		placeholder = "Filter loaded videos"
 	}
-	a.drawField(lay, &a.tab.input, placeholder, a.typing)
+	x := a.drawField(lay, &a.tab.input, placeholder, a.typing)
+	if _, rest := a.suggestion(); rest != "" {
+		a.print(x, inputRow, lay.width-x, rest, styleDim)
+	}
 }
 
-// drawField draws in at the top of the screen.
-func (a *app) drawField(lay layout, in *input, placeholder string, active bool) {
+// drawField draws in at the top of the screen and returns the cell after it.
+func (a *app) drawField(lay layout, in *input, placeholder string, active bool) int {
 	const left = 3
 	style := styleDim
 	if active {
@@ -187,10 +191,11 @@ func (a *app) drawField(lay layout, in *input, placeholder string, active bool) 
 	for start < in.cursor && displaywidth.String(string(in.text[start:in.cursor])) > width {
 		start++
 	}
-	a.print(left, inputRow, width+1, string(in.text[start:]), styleText)
+	end := a.print(left, inputRow, width+1, string(in.text[start:]), styleText)
 	if active {
 		a.screen.ShowCursor(left+displaywidth.String(string(in.text[start:in.cursor])), inputRow)
 	}
+	return end
 }
 
 func (a *app) drawList(lay layout) {
@@ -325,6 +330,9 @@ func (a *app) drawHints(lay layout) {
 		hints = [][2]string{{"enter", "search"}, {"esc", "back to list"}, {"ctrl+c", "quit"}}
 		if a.cfg.SearchHistory && len(a.library.Searches) > 0 {
 			hints = slices.Insert(hints, 1, [2]string{"↑ ↓", "past searches"})
+		}
+		if search, _ := a.suggestion(); search != "" {
+			hints = slices.Insert(hints, 1, [2]string{"tab", "complete"})
 		}
 	case a.typing:
 		hints = [][2]string{{"enter", "keep filter"}, {"esc", "clear"}, {"ctrl+c", "quit"}}
