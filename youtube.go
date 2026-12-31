@@ -32,6 +32,7 @@ type video struct {
 	Published   string    `json:"published"`             // relative to when it was found
 	PublishedAt time.Time `json:"published_at,omitzero"` // if known
 	Thumbnail   string    `json:"thumbnail"`
+	WatchedAt   time.Time `json:"watched_at,omitzero"` // in the history
 }
 
 func (v video) url() string { return "https://www.youtube.com/watch?v=" + v.ID }

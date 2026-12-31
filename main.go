@@ -22,8 +22,9 @@ func main() {
 func run() error {
 	configPath := flag.String("config", "", "path to the config `file` (default "+defaultConfigPath()+")")
 	terminalVideo := flag.Bool("t", false, "play video inside the terminal")
+	importFiles := flag.Bool("import", false, "import the given FreeTube files (subscriptions, history, playlists) and exit")
 	flag.Usage = func() {
-		fmt.Fprintf(flag.CommandLine.Output(), "Usage: ytgo [flags] [search query]\n\n")
+		fmt.Fprintf(flag.CommandLine.Output(), "Usage: ytgo [flags] [search query]\n       ytgo -import file...\n\n")
 		flag.PrintDefaults()
 	}
 	flag.Parse()
@@ -36,13 +37,17 @@ func run() error {
 		cfg.TerminalVideo = true
 	}
 
-	if _, err := exec.LookPath("mpv"); err != nil {
-		return fmt.Errorf("mpv is required for playback: %w", err)
-	}
-
 	library, err := openLibrary(cfg.DataPath)
 	if err != nil {
 		return err
+	}
+
+	if *importFiles {
+		return importFreetube(os.Stdout, library, flag.Args())
+	}
+
+	if _, err := exec.LookPath("mpv"); err != nil {
+		return fmt.Errorf("mpv is required for playback: %w", err)
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

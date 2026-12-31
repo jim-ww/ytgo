@@ -49,16 +49,7 @@ func (l *list) setVideos(videos []video) {
 
 // appendPage adds the videos of p that are not listed yet.
 func (l *list) appendPage(p page) {
-	seen := make(map[string]bool, len(l.all))
-	for _, v := range l.all {
-		seen[v.ID] = true
-	}
-	for _, v := range p.videos {
-		if !seen[v.ID] {
-			seen[v.ID] = true
-			l.all = append(l.all, v)
-		}
-	}
+	l.all = appendNew(l.all, p.videos)
 	l.next = p.next
 	if p.next == "" {
 		l.fetch = nil

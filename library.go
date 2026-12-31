@@ -8,19 +8,29 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"time"
 )
 
-const maxHistory = 1000
+const (
+	maxSearches    = 1000
+	watchLaterName = "Watch later"
+)
 
 // library is the user's local data, stored as JSON. All lists are ordered
-// newest first, except for the subscriptions.
+// newest first, except for the subscriptions and playlists.
 type library struct {
 	path string
 
-	History       []video   `json:"history"`
-	WatchLater    []video   `json:"watch_later"`
-	Searches      []string  `json:"searches"`
-	Subscriptions []channel `json:"subscriptions"`
+	History       []video    `json:"history"`
+	WatchLater    []video    `json:"watch_later"`
+	Searches      []string   `json:"searches"`
+	Subscriptions []channel  `json:"subscriptions"`
+	Playlists     []playlist `json:"playlists"`
+}
+
+type playlist struct {
+	Name   string  `json:"name"`
+	Videos []video `json:"videos"`
 }
 
 func openLibrary(path string) (*library, error) {
@@ -63,8 +73,8 @@ func (l *library) update(change func()) error {
 
 func (l *library) addHistory(v video) error {
 	return l.update(func() {
+		v.WatchedAt = time.Now().UTC()
 		l.History = append([]video{v}, without(l.History, v.ID)...)
-		l.History = l.History[:min(len(l.History), maxHistory)]
 	})
 }
 
@@ -76,7 +86,7 @@ func (l *library) addSearch(query string) error {
 	return l.update(func() {
 		others := slices.DeleteFunc(l.Searches, func(s string) bool { return s == query })
 		l.Searches = append([]string{query}, others...)
-		l.Searches = l.Searches[:min(len(l.Searches), maxHistory)]
+		l.Searches = l.Searches[:min(len(l.Searches), maxSearches)]
 	})
 }
 
@@ -88,6 +98,85 @@ func (l *library) setWatchLater(v video, saved bool) error {
 			l.WatchLater = append([]video{v}, l.WatchLater...)
 		}
 	})
+}
+
+// playlist returns the videos of the playlist with the given name, which may be
+// watchLaterName, or nil if there is none.
+func (l *library) playlist(name string) *[]video {
+	if name == watchLaterName {
+		return &l.WatchLater
+	}
+	for i := range l.Playlists {
+		if l.Playlists[i].Name == name {
+			return &l.Playlists[i].Videos
+		}
+	}
+	return nil
+}
+
+func (l *library) removeFromPlaylist(name, id string) error {
+	return l.update(func() {
+		if videos := l.playlist(name); videos != nil {
+			*videos = without(*videos, id)
+		}
+	})
+}
+
+type mergeStats struct{ subscriptions, history, playlists, playlistVideos int }
+
+// merge adds what d has and l does not.
+func (l *library) merge(d freetubeData) (mergeStats, error) {
+	var added mergeStats
+	err := l.update(func() {
+		for _, ch := range d.subscriptions {
+			if !l.isSubscribed(ch.ID) {
+				l.Subscriptions = append(l.Subscriptions, ch)
+				added.subscriptions++
+			}
+		}
+
+		// Of videos in both, keep the last time they were watched.
+		before := len(l.History)
+		for i := range l.History {
+			if l.History[i].WatchedAt.IsZero() { // from before this was recorded
+				l.History[i].WatchedAt = time.Now().UTC()
+			}
+		}
+		l.History = append(l.History, d.history...)
+		slices.SortStableFunc(l.History, func(a, b video) int { return b.WatchedAt.Compare(a.WatchedAt) })
+		l.History = appendNew(nil, l.History)
+		added.history = len(l.History) - before
+
+		addTo := func(videos *[]video, more []video) {
+			before := len(*videos)
+			*videos = appendNew(*videos, more)
+			added.playlistVideos += len(*videos) - before
+		}
+		addTo(&l.WatchLater, d.watchLater)
+		for _, p := range d.playlists {
+			if l.playlist(p.Name) == nil {
+				l.Playlists = append(l.Playlists, playlist{Name: p.Name})
+				added.playlists++
+			}
+			addTo(l.playlist(p.Name), p.Videos)
+		}
+	})
+	return added, err
+}
+
+// appendNew appends those videos of more that are not in videos yet.
+func appendNew(videos, more []video) []video {
+	seen := make(map[string]bool, len(videos)+len(more))
+	for _, v := range videos {
+		seen[v.ID] = true
+	}
+	for _, v := range more {
+		if !seen[v.ID] {
+			seen[v.ID] = true
+			videos = append(videos, v)
+		}
+	}
+	return videos
 }
 
 func (l *library) setSubscribed(ch channel, subscribed bool) error {

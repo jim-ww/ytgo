@@ -27,7 +27,7 @@ type app struct {
 
 	search        *list
 	subscriptions *list
-	watchLater    *list
+	playlist      *list // named like the playlist it shows
 	history       *list
 	channel       *list   // nil unless a channel is open
 	opened        channel // the one shown in channel
@@ -61,7 +61,7 @@ func newApp(cfg config, lib *library) *app {
 		youtube:       newYouTube(),
 		updates:       make(chan func()),
 		search:        &list{name: "Search", empty: "Press / to search YouTube"},
-		watchLater:    &list{name: "Watch later", empty: "Nothing saved yet, press w on a video to add it"},
+		playlist:      &list{name: watchLaterName},
 		subscriptions: &list{name: "Subscriptions", empty: "No videos yet, press s on a video to subscribe to its channel"},
 		feedSort:      cfg.FeedSort,
 		feedStale:     true,
@@ -280,7 +280,11 @@ func (a *app) handleListKey(key string) {
 	case "x":
 		a.stopPlayback()
 	case "o":
-		a.pickChannel()
+		if a.tab == a.playlist {
+			a.pickPlaylist()
+		} else {
+			a.pickChannel()
+		}
 	case "s":
 		if a.tab == a.channel {
 			a.toggleSubscription(a.opened)
@@ -325,8 +329,8 @@ func (a *app) handleVideoKey(key string, v video) {
 		switch a.tab {
 		case a.history:
 			a.report(a.library.removeHistory(v.ID))
-		case a.watchLater:
-			a.report(a.library.setWatchLater(v, false))
+		case a.playlist:
+			a.report(a.library.removeFromPlaylist(a.playlist.name, v.ID))
 		}
 		a.refreshLibrary()
 	case "c":
@@ -387,7 +391,7 @@ func (a *app) report(err error) bool {
 }
 
 func (a *app) tabs() []*list {
-	tabs := []*list{a.search, a.subscriptions, a.watchLater, a.history}
+	tabs := []*list{a.search, a.subscriptions, a.playlist, a.history}
 	if a.channel != nil {
 		tabs = append(tabs, a.channel)
 	}
@@ -423,7 +427,7 @@ func (a *app) goBack() {
 }
 
 func (a *app) refreshLibrary() {
-	a.watchLater.setVideos(a.library.WatchLater)
+	a.showPlaylist(a.playlist.name)
 	a.history.setVideos(a.library.History)
 }
 
@@ -478,6 +482,39 @@ func (a *app) pickChannel() {
 		return strings.Compare(strings.ToLower(a.name), strings.ToLower(b.name))
 	})
 	a.picker = newPicker("Open channel", choices)
+}
+
+// pickPlaylist offers the playlists to show in the playlist tab.
+func (a *app) pickPlaylist() {
+	names := []string{watchLaterName}
+	for _, p := range a.library.Playlists {
+		names = append(names, p.Name)
+	}
+	var choices []choice
+	for _, name := range names {
+		choices = append(choices, choice{
+			name: fmt.Sprintf("%s (%d)", name, len(*a.library.playlist(name))),
+			pick: func() {
+				a.playlist.input.set("")
+				a.playlist.setFilter("")
+				a.showPlaylist(name)
+			},
+		})
+	}
+	a.picker = newPicker("Open playlist", choices)
+}
+
+func (a *app) showPlaylist(name string) {
+	videos := a.library.playlist(name)
+	if videos == nil { // removed by another instance
+		name, videos = watchLaterName, &a.library.WatchLater
+	}
+	a.playlist.name = name
+	a.playlist.empty = "This playlist is empty"
+	if name == watchLaterName {
+		a.playlist.empty = "Nothing saved yet, press w on a video to add it"
+	}
+	a.playlist.setVideos(*videos)
 }
 
 func (a *app) toggleSubscription(ch channel) {
