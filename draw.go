@@ -142,8 +142,8 @@ func (a *app) drawInput(lay layout) {
 	placeholder := "Filter " + a.tab.name
 	switch a.tab {
 	case a.search:
-		placeholder = "Search YouTube"
-	case a.channel:
+		placeholder = "Search YouTube, or paste the link of a playlist"
+	case a.channel, a.online:
 		placeholder = "Filter loaded videos"
 	}
 	x := a.drawField(lay, &a.tab.input, placeholder, a.typing)

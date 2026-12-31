@@ -169,8 +169,12 @@ func fakeYouTube(w http.ResponseWriter, r *http.Request) {
 	if req.Continuation == "" {
 		items = append(items, `{"continuationItemRenderer":{"continuationEndpoint":{"continuationCommand":{"token":"more"}}}}`)
 	}
-	fmt.Fprintf(w, `{"contents":{"twoColumnSearchResultsRenderer":{"primaryContents":{"sectionListRenderer":{"contents":[%s]}}}}}`,
-		strings.Join(items, ","))
+	title := ""
+	if id, ok := strings.CutPrefix(req.BrowseID, "VL"); ok {
+		title = "Title of " + id
+	}
+	fmt.Fprintf(w, `{"contents":{"twoColumnSearchResultsRenderer":{"primaryContents":{"sectionListRenderer":{"contents":[%s]}}}},
+		"metadata":{"playlistMetadataRenderer":{"title":%q}}}`, strings.Join(items, ","), title)
 }
 
 // ui drives an app without its event loop.
@@ -330,6 +334,29 @@ func TestUISearch(t *testing.T) {
 	u.expect("418")
 	u.press("/", "ctrl+u", "up", "up")
 	u.expect("/ golang")
+}
+
+func TestUIPlaylistLink(t *testing.T) {
+	u := newUI(t, 120, 20)
+	u.press("/", "https://www.youtube.com/watch?v="+testVideo(3).ID+"&list=PL0123456789", "enter")
+	u.expect("5 Title of PL0123456789", "▌ Video number 3", "3/20", "esc back")
+	u.press("G")
+	u.expect("20/25") // loads the next page
+	u.press("c")
+	u.expect("5 Title of PL0123456789", "6 Channel 0")
+	u.press("esc")
+	u.expect("20/25")
+
+	// The channel leads back to the search if the playlist is closed since.
+	u.press("c", "5", "esc")
+	u.refuse("Title of")
+	u.press("5", "esc")
+	if u.tab != u.search {
+		t.Errorf("back in %q, want the search", u.tab.name)
+	}
+
+	u.press("/", "ctrl+u", "youtube.com/playlist?list=PL9876543210", "enter")
+	u.expect("5 Title of PL9876543210", "1/20")
 }
 
 func TestUIPlaylists(t *testing.T) {

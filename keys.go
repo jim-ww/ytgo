@@ -58,7 +58,7 @@ func (a *app) bindings() []binding {
 	notFeed, notPlaylists := a.tab != a.subscriptions, a.tab != a.playlists
 	saved := a.tab == a.playlist || a.tab == a.history
 	back := ""
-	if a.tab == a.playlist || a.tab == a.channel {
+	if a.tab == a.playlist || a.tab == a.online || a.tab == a.channel {
 		back = "back"
 	}
 
@@ -102,7 +102,7 @@ func (a *app) bindings() []binding {
 		{keys: []string{"t"}, video: true, help: "tag channel", hint: "tag channel", run: withChannel(a.pickTagsFor)},
 		{keys: []string{"o"}, help: "open a subscribed channel", hint: "open channel", run: a.pickChannel},
 
-		{keys: []string{"tab"}, label: "tab, 1-5", help: "switch tab", run: func() { a.cycleTab(1) }},
+		{keys: []string{"tab"}, label: "tab, 1-6", help: "switch tab", run: func() { a.cycleTab(1) }},
 		{keys: []string{"shift+tab"}, help: "previous tab", run: func() { a.cycleTab(-1) }},
 		{keys: []string{"down", "j", "ctrl+n"}, label: "j ↓", help: "next video", run: move(1)},
 		{keys: []string{"up", "k", "ctrl+p"}, label: "k ↑", help: "previous video", run: move(-1)},

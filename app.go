@@ -32,6 +32,7 @@ type app struct {
 	playlists     *list // of the playlists themselves, see showPlaylists
 	playlist      *list // named like the playlist it shows, or "" if none is open
 	history       *list
+	online        *list   // the open playlist of YouTube, whose name is "" if there is none
 	channel       *list   // nil unless a channel is open
 	opened        channel // the one shown in channel
 	tab           *list
@@ -70,6 +71,7 @@ func newApp(cfg config, lib *library) *app {
 		search:        &list{name: "Search", empty: "Press / to search YouTube"},
 		playlists:     &list{name: "Playlists"},
 		playlist:      &list{},
+		online:        &list{},
 		subscriptions: &list{},
 		hideWatched:   cfg.HideWatched,
 		history:       &list{name: "History", empty: "Videos you play show up here"},
@@ -442,6 +444,9 @@ func (a *app) tabs() []*list {
 		playlists = a.playlist
 	}
 	tabs := []*list{a.search, a.subscriptions, playlists, a.history}
+	if a.online.name != "" {
+		tabs = append(tabs, a.online)
+	}
 	if a.channel != nil {
 		tabs = append(tabs, a.channel)
 	}
@@ -451,6 +456,9 @@ func (a *app) tabs() []*list {
 func (a *app) openTab(l *list) {
 	if l == a.playlist && a.playlist.name == "" {
 		l = a.playlists // closed since
+	}
+	if l == a.online && a.online.name == "" {
+		l = a.search // the same
 	}
 	a.tab = l
 	a.typing = false
@@ -486,6 +494,10 @@ func (a *app) goBack() {
 		a.channel.abort()
 		a.channel = nil
 		a.openTab(a.previous)
+	case a.tab == a.online:
+		a.online.abort()
+		a.online.name = ""
+		a.openTab(a.search)
 	case a.tab == a.playlist:
 		a.closePlaylist()
 	}
@@ -516,11 +528,30 @@ func (a *app) submitSearch() {
 	if a.cfg.SearchHistory {
 		a.report(a.library.addSearch(query))
 	}
+	if id, videoID := parsePlaylistLink(query); id != "" {
+		a.openOnline(id, "Playlist", videoID)
+		return
+	}
 	a.search.empty = fmt.Sprintf("No videos found for %q", query)
 	a.search.reset(func(ctx context.Context, token string) (page, error) {
 		return a.youtube.search(ctx, query, token)
 	})
 	a.loadMore(a.search)
+}
+
+// openOnline opens a playlist of YouTube at the given video, if any. The name is
+// shown until the real one is known.
+func (a *app) openOnline(id, name, videoID string) {
+	l := a.online
+	l.name, l.empty = name, "This playlist is empty"
+	l.input.set("")
+	l.filter = ""
+	l.reset(func(ctx context.Context, token string) (page, error) {
+		return a.youtube.playlistVideos(ctx, id, token)
+	})
+	l.seek = videoID
+	a.openTab(l)
+	a.loadMore(l)
 }
 
 func (a *app) openChannel(ch channel) {
@@ -588,11 +619,17 @@ func (a *app) loadMore(l *list) {
 				l.failed = true
 				if len(l.all) == 0 {
 					l.empty = "This channel cannot be loaded right now, press r to try again"
-					if l == a.search {
+					switch l {
+					case a.search:
 						l.empty = "Search does not work right now, press r to try again. The other tabs still do."
+					case a.online:
+						l.empty = "This playlist cannot be loaded right now, press r to try again"
 					}
 				}
 				return
+			}
+			if l == a.online && p.title != "" {
+				l.name = p.title
 			}
 			l.appendPage(p)
 		})

@@ -41,14 +41,14 @@ Press `?` for all keys. The most important ones:
 
 | Key | Action |
 | --- | --- |
-| `/` | search, or filter the list in other tabs |
+| `/` | search or open the link of a playlist, or filter the list in other tabs |
 | `enter`, `a` | play video, play audio only |
 | `v` | play in another quality, once |
 | `space`, `x` | pause, stop playback |
 | `,`, `.` | go back or skip 10 seconds |
 | `-`, `+` | volume |
 | `<`, `>` | previous or next video, when playing several |
-| `1`-`5`, `tab` | switch tab |
+| `1`-`6`, `tab` | switch tab |
 | `s` | subscribe to the channel |
 | `w`, `p` | add to watch later, to a playlist |
 | `esc` | close the channel or playlist |

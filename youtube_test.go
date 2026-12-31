@@ -119,6 +119,47 @@ func TestChannelVideos(t *testing.T) {
 	}
 }
 
+const playlistResponse = `{"metadata":{"playlistMetadataRenderer":{"title":"Talks"}},
+	"contents":{"twoColumnBrowseResultsRenderer":{"tabs":[{"tabRenderer":{"content":{"sectionListRenderer":{"contents":[{"itemSectionRenderer":{"contents":[
+	{"lockupViewModel":{
+		"contentId":"3tpGH3dsvAQ",
+		"contentType":"LOCKUP_CONTENT_TYPE_VIDEO",
+		"metadata":{"lockupMetadataViewModel":{
+			"title":{"content":"Build a web server"},
+			"metadata":{"contentMetadataViewModel":{"metadataRows":[
+				{"metadataParts":[{"text":{"content":"Go","commandRuns":[{"onTap":{"innertubeCommand":{"browseEndpoint":{"browseId":"UC123"}}}}]}}]},
+				{"metadataParts":[{"text":{"content":"13K views"}},{"text":{"content":"2 years ago"}}]}]}}}}}},
+	{"continuationItemViewModel":{"continuationCommand":{"innertubeCommand":{"continuationCommand":{"token":"more"}}}}}]}}]}}}}]}}}`
+
+const mixResponse = `{"contents":{"twoColumnWatchNextResults":{"playlist":{"playlist":{"title":"Mix","contents":[
+	{"playlistPanelVideoRenderer":{"videoId":"3tpGH3dsvAQ","title":{"simpleText":"Build a web server"},"lengthText":{"simpleText":"1:21"}}}]}}}}}`
+
+func TestPlaylistVideos(t *testing.T) {
+	yt, request := serve(t, http.StatusOK, playlistResponse)
+	p, err := yt.playlistVideos(t.Context(), "PL123", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if (*request)["browseId"] != "VLPL123" {
+		t.Errorf("sent %v", *request)
+	}
+	if p.title != "Talks" || p.next != "more" || ids(p.videos) != "3tpGH3dsvAQ" {
+		t.Fatalf("got %+v", p)
+	}
+	if v := p.videos[0]; v.Channel != "Go" || v.ChannelID != "UC123" || v.Views != "13K views" || v.PublishedAt.IsZero() {
+		t.Errorf("got %+v", v)
+	}
+
+	yt, request = serve(t, http.StatusOK, mixResponse)
+	p, err = yt.playlistVideos(t.Context(), "RD123", "")
+	if err != nil || p.title != "Mix" || ids(p.videos) != "3tpGH3dsvAQ" || p.videos[0].Duration != "1:21" {
+		t.Errorf("mix: got %+v, %v", p, err)
+	}
+	if (*request)["playlistId"] != "RD123" {
+		t.Errorf("sent %v", *request)
+	}
+}
+
 func TestSearchError(t *testing.T) {
 	yt, _ := serve(t, http.StatusTooManyRequests, "")
 	if _, err := yt.search(t.Context(), "golang", ""); err == nil {
@@ -204,7 +245,7 @@ echo '{"id":"446E-r0rXHI","title":"Other","channel":null,"duration":null,"view_c
 		{config{CookiesFile: "/c.txt"}, "--cookies /c.txt -- ytsearch40:rust"},
 		{config{CookiesFromBrowser: "firefox"}, "--cookies-from-browser firefox -- ytsearch40:rust"},
 	} {
-		if _, err := newYouTube(tt.cfg).askYTDLP(t.Context(), "ytsearch40:rust", errUnexpected); err != nil {
+		if _, err := newYouTube(tt.cfg).askYTDLP(t.Context(), "ytsearch40:rust", ytdlpVideos, errUnexpected); err != nil {
 			t.Error(err)
 		}
 		if ran, _ := os.ReadFile(log); !strings.HasSuffix(strings.TrimSpace(string(ran)), tt.want) {
@@ -270,6 +311,27 @@ func TestLive(t *testing.T) {
 		p, err = yt.channelVideos(t.Context(), ch, p.next)
 		complete(t, p.videos, err)
 	})
+	t.Run("playlist", func(t *testing.T) {
+		path := os.Getenv("PATH")
+		t.Setenv("PATH", "")
+		id := "UU" + ch.ID[2:]
+		p, err := yt.playlistVideos(t.Context(), id, "")
+		complete(t, p.videos, err)
+		if p.title == "" {
+			t.Error("no title")
+		}
+		p, err = yt.playlistVideos(t.Context(), id, p.next)
+		complete(t, p.videos, err)
+		if p, err = yt.playlistVideos(t.Context(), "RDdQw4w9WgXcQ", ""); err != nil || len(p.videos) < 10 || p.title == "" {
+			t.Errorf("mix: got %+v, %v", p, err)
+		}
+		t.Setenv("PATH", path)
+		p, err = yt.askYTDLP(t.Context(), youtubeURL+"/playlist?list="+id, 10, errUnexpected)
+		complete(t, p.videos, err)
+		if p.title == "" {
+			t.Error("no title from yt-dlp")
+		}
+	})
 	t.Run("feed", func(t *testing.T) {
 		videos, err := yt.rss(t.Context(), "channel_id="+ch.ID, true)
 		complete(t, videos, err)
@@ -279,7 +341,7 @@ func TestLive(t *testing.T) {
 		complete(t, videos, err)
 	})
 	t.Run("yt-dlp", func(t *testing.T) {
-		p, err := yt.askYTDLP(t.Context(), "ytsearch10:golang", errUnexpected)
+		p, err := yt.askYTDLP(t.Context(), "ytsearch10:golang", 10, errUnexpected)
 		complete(t, p.videos, err)
 	})
 }

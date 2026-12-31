@@ -11,18 +11,19 @@ import (
 )
 
 const (
-	ytdlpVideos  = 40
-	ytdlpTimeout = 30 * time.Second
+	ytdlpVideos         = 40
+	ytdlpPlaylistVideos = 500
+	ytdlpTimeout        = 30 * time.Second
 )
 
-// askYTDLP lists the videos at source with yt-dlp. It is slower than ytgo
+// askYTDLP lists up to limit videos at source with yt-dlp. It is slower than ytgo
 // itself, but quickly gets updated when YouTube changes. If it does not work
 // either, the error is reason, for which it is needed.
-func (y *youtube) askYTDLP(ctx context.Context, source string, reason error) (page, error) {
+func (y *youtube) askYTDLP(ctx context.Context, source string, limit int, reason error) (page, error) {
 	ctx, cancel := context.WithTimeout(ctx, ytdlpTimeout)
 	defer cancel()
 	args := append([]string{"--ignore-config", "--flat-playlist", "--dump-json",
-		"--playlist-items", "1:" + strconv.Itoa(ytdlpVideos)}, y.cookies...)
+		"--playlist-items", "1:" + strconv.Itoa(limit)}, y.cookies...)
 	out, err := exec.CommandContext(ctx, "yt-dlp", append(args, "--", source)...).Output()
 	if err != nil {
 		return page{}, reason
@@ -38,10 +39,12 @@ func (y *youtube) askYTDLP(ctx context.Context, source string, reason error) (pa
 			Duration   float64 `json:"duration"`
 			Views      float64 `json:"view_count"`
 			Thumbnails images  `json:"thumbnails"`
+			Playlist   string  `json:"playlist_title"`
 		}
 		if dec.Decode(&v) != nil {
 			return page{}, reason
 		}
+		p.title = v.Playlist
 		p.addVideo(video{
 			ID: v.ID, Title: v.Title, Channel: cmp.Or(v.Channel, v.Uploader), ChannelID: v.ChannelID,
 			Duration: formatDuration(int64(v.Duration)), Views: formatViews(int64(v.Views)), Thumbnail: v.Thumbnails.largest(),

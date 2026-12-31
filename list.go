@@ -21,7 +21,8 @@ type list struct {
 	// fetch loads the page after token. It is nil for lists that are complete.
 	fetch    func(ctx context.Context, token string) (page, error)
 	next     string
-	ytdlp    bool // the videos are from yt-dlp, as YouTube did not work
+	seek     string // ID of the video to select once the first page is there
+	ytdlp    bool   // the videos are from yt-dlp, as YouTube did not work
 	loading  bool
 	failed   bool               // to load the next page
 	progress string             // of loading, if known
@@ -31,7 +32,7 @@ type list struct {
 // reset empties the list and makes fetch the source of its videos.
 func (l *list) reset(fetch func(context.Context, string) (page, error)) {
 	l.abort()
-	l.fetch, l.next, l.failed, l.ytdlp = fetch, "", false, false
+	l.fetch, l.next, l.seek, l.failed, l.ytdlp = fetch, "", "", false, false
 	l.selected, l.offset = 0, 0
 	l.setVideos(nil)
 }
@@ -57,6 +58,10 @@ func (l *list) appendPage(p page) {
 		l.fetch = nil
 	}
 	l.applyFilter()
+	if i := slices.IndexFunc(l.visible, func(v video) bool { return v.ID == l.seek }); i >= 0 {
+		l.moveTo(i)
+	}
+	l.seek = ""
 }
 
 func (l *list) setFilter(filter string) {
