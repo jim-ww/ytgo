@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sync"
@@ -116,6 +117,36 @@ func TestLibraryInstances(t *testing.T) {
 	}
 	if n := len(lib.History); n != instances*videos {
 		t.Errorf("history has %d videos, want %d", n, instances*videos)
+	}
+}
+
+// A file of a newer version must stay as it is, also if it gets replaced while
+// ytgo is running.
+func TestLibraryVersion(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "data.json")
+	if err := os.WriteFile(path, []byte(`{"searches": ["old"]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	lib, err := openLibrary(path)
+	if err != nil {
+		t.Fatalf("file without a version: %v", err)
+	}
+	if err := lib.addSearch("new"); err != nil || lib.Version != libraryVersion {
+		t.Fatalf("saved version %d, %v", lib.Version, err)
+	}
+
+	newer := fmt.Sprintf(`{"version": %d, "searches": [], "invention": 1}`, libraryVersion+1)
+	if err := os.WriteFile(path, []byte(newer), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := openLibrary(path); err == nil {
+		t.Error("opened a newer file")
+	}
+	if err := lib.addSearch("more"); err == nil {
+		t.Error("changed a newer file")
+	}
+	if data, err := os.ReadFile(path); string(data) != newer {
+		t.Errorf("newer file is now %s, %v", data, err)
 	}
 }
 

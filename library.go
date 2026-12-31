@@ -12,6 +12,10 @@ import (
 	"time"
 )
 
+// libraryVersion is the format of the file. It has to be raised when an older
+// ytgo could no longer read a new file, or would lose something by saving it.
+const libraryVersion = 1
+
 const (
 	maxSearches    = 1000
 	watchLaterName = "Watch later"
@@ -22,6 +26,8 @@ const (
 type library struct {
 	path   string
 	loaded fs.FileInfo // the file as last read or written, if any
+
+	Version int `json:"version"` // 0 in files from before there was one
 
 	History       []video    `json:"history"`
 	WatchLater    []video    `json:"watch_later"`
@@ -63,6 +69,9 @@ func (l *library) load() error {
 	if err := json.Unmarshal(data, &fresh); err != nil {
 		return fmt.Errorf("parse %s: %w", l.path, err)
 	}
+	if fresh.Version > libraryVersion {
+		return fmt.Errorf("%s was saved by a newer version of ytgo, please update", l.path)
+	}
 	*l = fresh
 	for videos := range l.lists() {
 		setDates(videos, time.Now()) // of those saved before ytgo did that
@@ -83,6 +92,7 @@ func (l *library) update(change func()) error {
 	}
 	l.loaded = nil // until saved
 	change()
+	l.Version = libraryVersion
 	data, err := json.MarshalIndent(l, "", "  ")
 	if err != nil {
 		return err
