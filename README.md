@@ -33,6 +33,7 @@ ytgo lofi hip hop       # search right away
 ytgo -t                 # play videos inside the terminal
 ytgo -config work.json  # use another config file
 ytgo -import file...    # import from FreeTube and exit
+ytgo -version
 ```
 
 Press `?` for all keys. The most important ones:

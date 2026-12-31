@@ -18,11 +18,13 @@
 
       perSystem = {pkgs, ...}: let
         runtimeDeps = [pkgs.mpv];
-        ytgoPkg = pkgs.buildGoModule {
+        ytgoPkg = pkgs.buildGoModule rec {
           pname = "ytgo";
           version = "1.0";
           src = pkgs.lib.cleanSource ./.;
           vendorHash = "sha256-bhfYX4DIAr89CKUb9GsOukzt9sbFdbwHZ/AbEjapdz4=";
+
+          ldflags = ["-s" "-w" "-X main.version=${version}"];
 
           nativeBuildInputs = [pkgs.makeWrapper];
 
