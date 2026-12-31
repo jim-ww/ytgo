@@ -43,6 +43,8 @@ type library struct {
 	HistoryOrder    string `json:"history_order,omitempty"`
 	WatchLaterOrder string `json:"watch_later_order,omitempty"`
 	FeedOrder       string `json:"feed_order,omitempty"` // empty for the one of the config
+
+	AudioOnly bool `json:"audio_only,omitempty"` // whether to play videos without the picture
 }
 
 type playlist struct {

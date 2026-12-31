@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -14,7 +13,8 @@ import (
 	"github.com/gdamore/tcell/v3/color"
 )
 
-// Rows of the screen, from the top. The status and key hints take the last two.
+// Rows of the screen, from the top. The last three are for the player, the status
+// and the key hints.
 const (
 	tabRow   = 0
 	inputRow = 1
@@ -88,6 +88,7 @@ func (a *app) draw() {
 			thumb = a.drawPreview(lay, v)
 		}
 	}
+	a.drawPlayer(lay)
 	a.drawStatus(lay)
 	a.drawHints(lay)
 
@@ -314,18 +315,22 @@ func (a *app) drawStatus(lay layout) {
 		a.print(right, y, lay.width-right, position, styleDim)
 	}
 
-	switch n := len(a.playing); {
-	case a.status != "":
-		a.print(1, y, right-2, a.status, styleText)
-	case n > 0:
-		p := a.playing[n-1]
-		s := p.describe() + ": "
-		if n > 1 {
-			s = "(" + strconv.Itoa(n) + ") " + s
-		}
-		x := a.print(1, y, right-2, s, styleAccent)
-		a.print(x, y, right-1-x, p.current().Title, styleAccent)
+	a.print(1, y, right-2, a.status, styleText)
+}
+
+// drawPlayer shows what is playing, or how the next video will.
+func (a *app) drawPlayer(lay layout) {
+	y := lay.height - 3
+	if p := a.player; p != nil {
+		x := a.print(1, y, lay.width-2, p.describe()+": ", styleAccent)
+		a.print(x, y, lay.width-1-x, p.current().Title, styleAccent)
+		return
 	}
+	mode := "Mode: video"
+	if a.library.AudioOnly {
+		mode = "Mode: audio only"
+	}
+	a.print(1, y, lay.width-2, mode, styleDim)
 }
 
 // describe returns what p is doing, like "Playing audio 1:02 / 3:45".

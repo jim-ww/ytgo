@@ -43,7 +43,8 @@ Press `?` for all keys. The most important ones:
 | --- | --- |
 | `/` | search or open the link of a video or playlist, or filter the list in other tabs |
 | `f`, `ctrl+t` | search for videos, playlists or channels |
-| `enter`, `a` | play video, play audio only |
+| `enter` | play |
+| `a` | switch between playing video and audio only |
 | `v` | play in another quality, once |
 | `space`, `x` | pause, stop playback |
 | `,`, `.` | go back or skip 10 seconds |

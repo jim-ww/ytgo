@@ -67,11 +67,16 @@ func (a *app) bindings() []binding {
 		back = "unmark"
 	}
 
+	mode := "audio only"
+	if a.library.AudioOnly {
+		mode = "with video"
+	}
+
 	all := []binding{
 		{keys: []string{"enter", "l", "right"}, help: "open playlist, in the list of them", hint: "open", off: notPlaylists, run: a.openPlaylist},
 		{keys: []string{"enter", "l", "right"}, help: "open playlist or channel, when searching for them", hint: "open", off: !notPlaylists || current.kind == kindVideo, run: withVideo(a.openFound)},
-		{keys: playKeys, video: true, help: "play video", hint: "play", run: withVideo(func(v video) { a.play([]video{v}, false) })},
-		{keys: []string{"x"}, help: "stop playback", hint: "stop", off: len(a.playing) == 0, run: a.stopPlayback},
+		{keys: playKeys, video: true, help: "play video", hint: "play", run: withVideo(func(v video) { a.play([]video{v}) })},
+		{keys: []string{"x"}, help: "stop playback", hint: "stop", off: a.player == nil, run: a.stopPlayback},
 		{keys: []string{" "}, label: "space", help: "pause playback, or continue", hint: "pause", off: playing == nil, run: control("cycle", "pause")},
 		{keys: []string{","}, help: "go back 10 seconds", off: playing == nil, run: control("seek", -10)},
 		{keys: []string{"."}, help: "skip 10 seconds", off: playing == nil, run: control("seek", 10)},
@@ -99,14 +104,13 @@ func (a *app) bindings() []binding {
 		{keys: []string{"?"}, help: "show this help", hint: "help", run: a.showHelp},
 		{keys: []string{"q"}, help: "quit", hint: "quit", run: func() { a.quitting = true }},
 		{keys: []string{"y"}, online: true, help: "copy link", hint: "copy link", run: withVideo(a.copyLink)},
-		{keys: []string{"a"}, video: true, help: "play audio only", hint: "audio", run: withVideo(func(v video) { a.play([]video{v}, true) })},
+		{keys: []string{"a"}, help: "switch between playing video and audio only", hint: mode, run: a.toggleAudioOnly},
 		{keys: []string{"v"}, video: true, help: "play video in another quality, once", hint: "quality", run: withVideo(a.pickQuality)},
 		{keys: []string{"w"}, video: true, help: "add to or remove from watch later", hint: "watch later", run: a.toggleWatchLater},
 		{keys: []string{"p"}, video: true, help: "add to playlist, or to a new one", hint: "add to playlist", run: a.pickPlaylist},
 		{keys: []string{"m"}, video: true, help: "mark video, for other keys to apply to all marked ones", hint: "mark", run: a.toggleMark},
 		{keys: []string{"M"}, video: true, help: "mark all videos, or none", run: a.toggleAllMarks},
-		{keys: []string{"P"}, video: true, help: "play this video and all below it", hint: "play all", run: func() { a.playFrom(false) }},
-		{keys: []string{"A"}, video: true, help: "the same, audio only", run: func() { a.playFrom(true) }},
+		{keys: []string{"P"}, video: true, help: "play this video and all below it", hint: "play all", run: a.playFrom},
 		{keys: []string{"c"}, online: true, help: "open channel", hint: "channel", run: withVideo(func(v video) { a.openChannel(v.channel()) })},
 		{keys: []string{"s"}, online: true, help: "subscribe to channel, or unsubscribe", hint: "subscribe", run: withChannel(a.toggleSubscription)},
 		{keys: []string{"t"}, online: true, help: "tag channel", hint: "tag channel", run: withChannel(a.pickTagsFor)},

@@ -59,7 +59,7 @@ type app struct {
 	status   string // cleared by the next key press
 	undo     func() // brings back what was removed last, if anything
 
-	playing []*playback
+	player  *playback // nil if nothing is playing
 	preview preview
 
 	tabEnds   []int // columns, as drawn last
@@ -156,11 +156,13 @@ func (a *app) run(ctx context.Context, query string) error {
 
 // close saves what is still in progress.
 func (a *app) close() {
-	for _, p := range a.playing {
+	if p := a.player; p != nil {
 		a.savePosition(p)
 		p.detach()
+		if p.audioOnly { // has no window to close it with
+			p.stop()
+		}
 	}
-	a.stopAudio()
 	if a.subscriptions.loading {
 		a.saveFeed() // the channels loaded so far
 	}
@@ -402,7 +404,7 @@ func (a *app) click(x, y int, when time.Time) {
 		case v.kind != kindVideo:
 			a.openFound(v)
 		default:
-			a.play([]video{v}, false)
+			a.play([]video{v})
 		}
 	}
 }

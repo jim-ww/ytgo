@@ -366,8 +366,8 @@ func TestUISearchKinds(t *testing.T) {
 	u.expect("1 Search: playlists", "Search YouTube for playlists", "ctrl+t search channels")
 	u.press("golang", "enter")
 	u.expect("▌ Playlist number 0", "1/2", "enter open", "f search channels")
-	u.refuse("enter play", "a audio", "p add to playlist")
-	u.press("a", "w", "p", "P", "v") // are for videos
+	u.refuse("enter play", "p add to playlist")
+	u.press("w", "p", "P", "v") // are for videos
 	if _, err := os.Stat(log); err == nil || u.picker != nil || len(u.library.WatchLater) > 0 {
 		t.Error("a playlist was used as a video")
 	}
@@ -515,7 +515,7 @@ func TestUIPlaylists(t *testing.T) {
 	u.expect("3 Playlists: Songs") // still open
 	u.press("3")
 	u.expect("▌ Songs", "empty", "R rename", "D delete")
-	u.press("a", "w", "c", "P", "y", "d", "r") // are for videos
+	u.press("w", "c", "P", "y", "d", "r") // are for videos
 	u.expect("▌ Songs", "empty", "Watch later", "1 video")
 
 	u.press("j", "enter", "Talks", "enter")
@@ -790,11 +790,11 @@ func TestUIMouse(t *testing.T) {
 func TestUIPlay(t *testing.T) {
 	log := installFakeMPV(t)
 	u := newUI(t, 100, 20)
-	stopped := func() bool { return len(u.playing) == 0 }
+	stopped := func() bool { return u.player == nil }
 
-	u.press("/", "x", "enter", "a")
+	u.press("/", "x", "enter", "a", "enter")
 	u.expect("Starting audio: Video number 1", "✓")
-	u.waitFor(func() bool { return u.playing[0].progress.started })
+	u.waitFor(func() bool { return u.player.progress.started })
 	u.expect("Playing audio 0:42 / 1:40: Video number 1")
 	u.press("x")
 	u.waitFor(stopped)
@@ -814,7 +814,9 @@ func TestUIPlay(t *testing.T) {
 	u.expect("Video number 2", "1/2")
 
 	u.press("j")
-	u.expect("2/2")
+	u.expect("2/2", "Mode: audio only")
+	u.press("a")
+	u.expect("Mode: video")
 	u.press("enter")
 	u.expect("Starting: Video number 1", "1/2") // follows the video to the top
 	u.press("x")
@@ -824,13 +826,44 @@ func TestUIPlay(t *testing.T) {
 	}
 }
 
+// Switching the mode goes on from where it was, in a new mpv that takes the place
+// of the one before.
+func TestUISwitchMode(t *testing.T) {
+	log := installFakeMPV(t)
+	u := newUI(t, 100, 20)
+	u.cfg.Resume = false
+	started := func() bool { return u.player != nil && u.player.progress.started }
+	u.press("/", "x", "enter", "enter")
+	u.waitFor(started)
+	first := u.player
+	u.press("a")
+	u.expect("Starting audio: Video number 1")
+	u.waitFor(started)
+	args, err := os.ReadFile(log)
+	if s := string(args); err != nil || !strings.Contains(s, "--no-video") || !strings.Contains(s, "--start=42") {
+		t.Errorf("mpv was called with %q, %v", s, err)
+	}
+	if !first.stopped || u.player == first {
+		t.Error("the first one is still playing")
+	}
+	<-first.done
+	u.press("j", "j", "j", "enter")
+	u.waitFor(started)
+	u.expect("Playing audio 0:42 / 1:40: Video number 4")
+	if again, err := openLibrary(u.cfg.DataPath); err != nil || !again.AudioOnly {
+		t.Errorf("the mode is not remembered, %v", err)
+	}
+	u.press("x")
+	u.waitFor(func() bool { return u.player == nil })
+}
+
 func TestUIVideoCache(t *testing.T) {
 	log := installFakeMPV(t)
 	t.Setenv(fakeMPVPosition, "1")
 	u := newUI(t, 100, 20)
 	u.cfg.VideoCacheMB = 1
 	u.videos = newVideoCache(u.cfg)
-	stopped := func() bool { return len(u.playing) == 0 }
+	stopped := func() bool { return u.player == nil }
 
 	u.press("/", "x", "enter")
 	u.refuse("↓ ")
@@ -841,7 +874,7 @@ func TestUIVideoCache(t *testing.T) {
 	u.waitFor(stopped)
 
 	u.press("enter")
-	u.waitFor(func() bool { return u.playing[0].progress.started })
+	u.waitFor(func() bool { return u.player.progress.started })
 	args, err := os.ReadFile(log)
 	want := "--force-media-title=Video number 1\n" + u.videos.path(testVideo(1).ID, false)
 	if err != nil || !strings.Contains(string(args), want) || strings.Contains(string(args), "https:") {
@@ -866,32 +899,32 @@ func TestUIRefetch(t *testing.T) {
 func TestUIPlayAll(t *testing.T) {
 	log := installFakeMPV(t)
 	u := newUI(t, 100, 20)
-	u.press("/", "x", "enter", "G", "k", "k", "A")
+	u.press("/", "x", "enter", "G", "k", "k", "a", "P")
 	u.expect("Starting audio 1 of 8: Video number 18")
-	u.waitFor(func() bool { return u.playing[0].progress.index == 1 && u.playing[0].progress.started })
+	u.waitFor(func() bool { return u.player.progress.index == 1 && u.player.progress.started })
 	u.expect("Playing audio 2 of 8 0:42 / 1:40: Video number 19", "▶ 0:42 ")
 	u.press("x")
-	u.waitFor(func() bool { return len(u.playing) == 0 })
+	u.waitFor(func() bool { return u.player == nil })
 	if got, want := ids(u.library.History), testVideo(19).ID+testVideo(18).ID; got != want {
 		t.Errorf("history = %s, want %s", got, want)
 	}
 
 	u.press("4", "P")
-	u.waitFor(func() bool { return u.playing[0].progress.started })
+	u.waitFor(func() bool { return u.player.progress.started })
 	args, err := os.ReadFile(log)
 	want := strings.Join([]string{"--{", "--start=42", testVideo(19).url(), "--}", "--{", "--start=42", testVideo(18).url(), "--}"}, "\n")
 	if err != nil || !strings.HasSuffix(string(args), want) {
 		t.Errorf("mpv was called with %q, %v, want %q at the end", args, err, want)
 	}
 	u.press("x")
-	u.waitFor(func() bool { return len(u.playing) == 0 })
+	u.waitFor(func() bool { return u.player == nil })
 }
 
 func TestUIControl(t *testing.T) {
 	installFakeMPV(t)
 	u := newUI(t, 100, 20)
-	u.press("/", "x", "enter", "a")
-	now := func() progress { return u.playing[0].progress }
+	u.press("/", "x", "enter", "a", "enter")
+	now := func() progress { return u.player.progress }
 	u.waitFor(func() bool { return now().started })
 	u.press(" ")
 	u.waitFor(func() bool { return now().paused })
@@ -901,11 +934,8 @@ func TestUIControl(t *testing.T) {
 	u.press(" ")
 	u.waitFor(func() bool { return !now().paused })
 	u.expect("Playing audio 0:52 / 1:40 (volume 95%): Video number 1")
-	if len(u.playing) != 1 {
-		t.Errorf("%d playbacks, want 1", len(u.playing))
-	}
 	u.press("x")
-	u.waitFor(func() bool { return len(u.playing) == 0 })
+	u.waitFor(func() bool { return u.player == nil })
 	u.refuse("space pause")
 }
 
@@ -921,12 +951,12 @@ func TestUIQuality(t *testing.T) {
 		t.Fatal(err)
 	}
 	u.press("/", "x", "enter", "enter")
-	u.waitFor(func() bool { return u.playing[0].progress.started })
+	u.waitFor(func() bool { return u.player.progress.started })
 
 	u.press("v")
 	u.expect("Best", "1080p (max_height)", "360p")
 	u.press("4", "8", "0", "enter")
-	u.waitFor(func() bool { return len(u.playing) == 1 && u.playing[0].progress.started })
+	u.waitFor(func() bool { return u.player != nil && u.player.progress.started })
 	args, err := os.ReadFile(log)
 	want := strings.Join([]string{"--ytdl-format=bestvideo[height<=?480]+bestaudio/best[height<=?480]/best", "--{", "--start=42", v.url(), "--}"}, "\n")
 	if err != nil || !strings.HasSuffix(string(args), want) {
@@ -939,7 +969,7 @@ func TestUIQuality(t *testing.T) {
 		t.Errorf("max_height is now %d", u.cfg.MaxHeight)
 	}
 	u.press("x")
-	u.waitFor(func() bool { return len(u.playing) == 0 })
+	u.waitFor(func() bool { return u.player == nil })
 }
 
 // Holding a key must not draw or load an image for every video on the way.
