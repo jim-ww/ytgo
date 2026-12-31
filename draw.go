@@ -20,8 +20,7 @@ const (
 	inputRow = 1
 	listTop  = 3
 
-	itemHeight      = 2
-	minPreviewWidth = 90 // narrower screens show only the list
+	itemHeight = 2
 )
 
 // The colors come from the terminal's palette to follow its theme.
@@ -54,24 +53,42 @@ var helpKeys = [][2]string{
 	{"q", "quit"},
 }
 
+// layout divides the screen between the list and the preview.
 type layout struct {
 	width, height int
 	rows          int // videos that fit into the list
 	listWidth     int
-	previewLeft   int
-	previewWidth  int // 0 if hidden
+	preview       rect // empty if there is no space for it
+	stacked       bool // preview is below the list instead of beside it
 }
 
-func (a *app) layout() layout {
-	w, h := a.screen.Size()
-	lay := layout{width: w, height: h, listWidth: w, rows: max(1, (h-listTop-3)/itemHeight)}
-	if w >= minPreviewWidth {
-		lay.previewWidth = w * 2 / 5
-		lay.previewLeft = w - lay.previewWidth - 1
-		lay.listWidth = lay.previewLeft - 2
+type rect struct{ x, y, width, height int }
+
+func newLayout(width, height int) layout {
+	const (
+		wide        = 90 // enough for list and preview side by side
+		narrow      = 50 // the same, if there is no height for stacking
+		stackWidth  = 20
+		stackHeight = 9
+	)
+	space := max(0, height-listTop-3)
+	lay := layout{width: width, height: height, listWidth: width, rows: max(1, space/itemHeight)}
+	switch {
+	case width < wide && width >= stackWidth && space >= stackHeight:
+		strip := min(max(4, space*2/5), 16)
+		lay.stacked = true
+		lay.rows = (space - strip - 1) / itemHeight
+		top := lay.rows*itemHeight + 1
+		lay.preview = rect{1, listTop + top, width - 2, space - top}
+	case width >= narrow:
+		w := width * 2 / 5
+		lay.preview = rect{width - w - 1, listTop, w, space}
+		lay.listWidth = width - w - 3
 	}
 	return lay
 }
+
+func (a *app) layout() layout { return newLayout(a.screen.Size()) }
 
 // draw brings the screen up to date with the state of a.
 func (a *app) draw() {
@@ -86,7 +103,7 @@ func (a *app) draw() {
 	} else {
 		a.drawInput(lay)
 		a.drawList(lay)
-		if v, ok := a.tab.current(); ok && lay.previewWidth > 0 {
+		if v, ok := a.tab.current(); ok && lay.preview.height > 0 {
 			thumb = a.drawPreview(lay, v)
 		}
 	}
@@ -192,37 +209,54 @@ func (a *app) drawList(lay layout) {
 	}
 }
 
-// drawPreview shows the details of v below the space for its thumbnail, which
-// it returns.
+// drawPreview shows the details of v next to the space for its thumbnail,
+// which it returns.
 func (a *app) drawPreview(lay layout, v video) thumbnail {
-	y := listTop
-	bottom := listTop + lay.rows*itemHeight
+	const detailsHeight = 7 // to keep free below the image
 
+	area := lay.preview
 	var thumb thumbnail
 	if a.preview.supported {
 		cellW, cellH := a.cellSize()
-		// 16:9 like the video, but leaving half of the column to the details.
-		w := lay.previewWidth * cellW
-		h := min(w*9/16, (bottom-listTop)/2*cellH)
-		h -= h % 6 // sixels are 6 pixels high; do not spill into the next row
+		cols, rows := area.width, max(area.height/2, area.height-detailsHeight)
+		if lay.stacked {
+			cols, rows = area.width/2, area.height
+		}
+		// 16:9 like the video, in whole sixels, which are 6 pixels high.
+		h := min(cols*cellW*9/16, rows*cellH)
+		h -= h % 6
 		if h > 0 {
-			rows := (h + cellH - 1) / cellH
-			thumb = thumbnail{video: v, x: lay.previewLeft, y: y, cols: lay.previewWidth, rows: rows, width: w, height: h}
-			y += rows + 1
+			w := h * 16 / 9
+			thumb = thumbnail{
+				video: v, width: w, height: h,
+				x: area.x, y: area.y,
+				cols: (w + cellW - 1) / cellW,
+				rows: (h + cellH - 1) / cellH,
+			}
+			if lay.stacked {
+				area.x += thumb.cols + 2
+				area.width -= thumb.cols + 2
+			} else {
+				area.y += thumb.rows + 1
+				area.height -= thumb.rows + 1
+			}
 		}
 	}
 
-	for _, line := range wrap(v.Title, lay.previewWidth) {
+	y, bottom := area.y, area.y+area.height
+	for _, line := range wrap(v.Title, area.width) {
 		if y >= bottom {
 			break
 		}
-		a.print(lay.previewLeft, y, lay.previewWidth, line, styleBold)
+		a.print(area.x, y, area.width, line, styleBold)
 		y++
 	}
-	y++
+	if area.height > detailsHeight {
+		y++
+	}
 	for _, s := range []string{v.Channel, v.Duration, v.Views, v.Published} {
 		if s != "" && y < bottom {
-			a.print(lay.previewLeft, y, lay.previewWidth, s, styleText)
+			a.print(area.x, y, area.width, s, styleText)
 			y++
 		}
 	}
@@ -269,7 +303,7 @@ func (a *app) drawStatus(lay layout) {
 }
 
 func (a *app) drawHints(lay layout) {
-	hints := [][2]string{{"enter", "play"}, {"a", "audio"}, {"w", "watch later"}, {"c", "channel"}, {"/", "search"}, {"?", "help"}, {"q", "quit"}}
+	hints := [][2]string{{"enter", "play"}, {"/", "search"}, {"?", "help"}, {"q", "quit"}, {"a", "audio"}, {"w", "watch later"}, {"c", "channel"}}
 	switch {
 	case a.help:
 		hints = [][2]string{{"any key", "close help"}}
@@ -278,7 +312,7 @@ func (a *app) drawHints(lay layout) {
 	case a.typing:
 		hints = [][2]string{{"enter", "keep filter"}, {"esc", "clear"}, {"ctrl+c", "quit"}}
 	case len(a.playing) > 0:
-		hints = slices.Insert(hints, 2, [2]string{"x", "stop"})
+		hints = slices.Insert(hints, 1, [2]string{"x", "stop"})
 	}
 	x, y := 1, lay.height-1
 	for _, h := range hints {
