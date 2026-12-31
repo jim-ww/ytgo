@@ -22,18 +22,11 @@
           pname = "ytgo";
           version = "1.0";
           src = pkgs.lib.cleanSource ./.;
-          vendorHash = "sha256-xGRNbgRzV1dT4q3QtOTr3ybAmxI5OPYiH8PHdCoZBUQ=";
+          vendorHash = "sha256-bhfYX4DIAr89CKUb9GsOukzt9sbFdbwHZ/AbEjapdz4=";
 
-          buildInputs = runtimeDeps;
-          nativeBuildInputs = [pkgs.go pkgs.makeWrapper] ++ runtimeDeps;
-          nativeCheckInputs = [pkgs.go pkgs.makeWrapper] ++ runtimeDeps;
+          nativeBuildInputs = [pkgs.makeWrapper];
 
-          buildPhase = ''
-            go build -o ytgo main.go
-          '';
-
-          installPhase = ''
-            install -Dm755 ytgo $out/bin/ytgo
+          postInstall = ''
             wrapProgram $out/bin/ytgo --prefix PATH : ${pkgs.lib.makeBinPath runtimeDeps}
           '';
         };
