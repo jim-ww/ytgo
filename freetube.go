@@ -2,27 +2,16 @@ package main
 
 import (
 	"bytes"
-	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"math"
-	"os"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 )
-
-// freetubeData is what can be taken over from FreeTube.
-type freetubeData struct {
-	subscriptions []channel
-	history       []video
-	watchLater    []video
-	playlists     []playlist
-}
 
 // freetubeRecord is an entry of any of the FreeTube databases. The fields that
 // are set tell which one it is from.
@@ -108,11 +97,9 @@ func formatDuration(seconds int64) string {
 	return fmt.Sprintf("%d:%02d", m, s)
 }
 
-var channelID = regexp.MustCompile(`^UC[\w-]{22}$`)
-
 // readFreetube adds the contents of a FreeTube export, or of a database from
 // its data directory, to d. It returns false if there is nothing to take over.
-func (d *freetubeData) readFreetube(r io.Reader) (bool, error) {
+func (d *importData) readFreetube(r io.Reader) (bool, error) {
 	records, err := freetubeRecords(r)
 	if err != nil {
 		return false, err
@@ -152,16 +139,6 @@ func (d *freetubeData) readFreetube(r io.Reader) (bool, error) {
 		found = true
 	}
 	return found, nil
-}
-
-// addSubscription adds a channel, with the profiles it is in as tags.
-func (d *freetubeData) addSubscription(id, name string, profiles ...string) {
-	if !channelID.MatchString(id) {
-		return
-	}
-	// The main profile holds all channels.
-	tags := slices.DeleteFunc(slices.Clone(profiles), func(p string) bool { return p == "" || p == "All Channels" })
-	d.subscriptions = append(d.subscriptions, channel{ID: id, Name: cmp.Or(name, id), Tags: tags})
 }
 
 // freetubeRecords decodes a sequence of JSON objects, or an array of them as
@@ -204,35 +181,4 @@ func freetubeRecords(r io.Reader) ([]freetubeRecord, error) {
 		}
 	}
 	return slices.DeleteFunc(records, func(rec freetubeRecord) bool { return rec.Deleted }), nil
-}
-
-// importFreetube merges FreeTube files into the library and reports to w. It
-// changes nothing unless all files can be read.
-func importFreetube(w io.Writer, lib *library, paths []string) error {
-	if len(paths) == 0 {
-		return errors.New("no files to import")
-	}
-	var data freetubeData
-	for _, path := range paths {
-		f, err := os.Open(path)
-		if err != nil {
-			return err
-		}
-		found, err := data.readFreetube(f)
-		f.Close()
-		if err != nil {
-			return fmt.Errorf("%s is not a FreeTube file: %w", path, err)
-		}
-		if !found {
-			fmt.Fprintf(w, "Skipped %s, it has no subscriptions, history or playlists\n", path)
-		}
-	}
-
-	added, err := lib.merge(data)
-	if err != nil {
-		return err
-	}
-	fmt.Fprintf(w, "New subscriptions: %d\nNew tags on channels: %d\nNew videos in history: %d\nNew playlists: %d\nNew videos in playlists: %d\n",
-		added.subscriptions, added.tags, added.history, added.playlists, added.playlistVideos)
-	return nil
 }

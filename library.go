@@ -292,7 +292,7 @@ func (l *library) removeFromPlaylist(name, id string) error {
 type mergeStats struct{ subscriptions, tags, history, playlists, playlistVideos int }
 
 // merge adds what d has and l does not.
-func (l *library) merge(d freetubeData) (mergeStats, error) {
+func (l *library) merge(d importData) (mergeStats, error) {
 	var added mergeStats
 	err := l.update(func() {
 		for _, ch := range d.subscriptions {

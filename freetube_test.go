@@ -25,7 +25,7 @@ func TestImportFreetube(t *testing.T) {
 		t.Fatal(err)
 	}
 	for range 2 { // the second time must not change anything
-		if err := importFreetube(io.Discard, lib, paths); err != nil {
+		if err := importFiles(io.Discard, lib, paths); err != nil {
 			t.Fatal(err)
 		}
 
@@ -74,7 +74,7 @@ func TestImportFreetubeIsAllOrNothing(t *testing.T) {
 	if err := os.WriteFile(broken, []byte("not json"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := importFreetube(io.Discard, lib, []string{"testdata/freetube/history.db", broken}); err == nil {
+	if err := importFiles(io.Discard, lib, []string{"testdata/freetube/history.db", broken}); err == nil {
 		t.Error("no error for a broken file")
 	}
 	if len(lib.History) != 0 {
@@ -93,7 +93,7 @@ func TestFormatDuration(t *testing.T) {
 func TestReadOldFreetubeSubscriptions(t *testing.T) {
 	const old = `{"channelId":"UCsBjURrPoezykLs9EqgamOA","channelName":"Fireship","channelThumbnail":"x",` +
 		`"profile":[{"value":"All Channels"},{"value":"Dev"}],"_id":"1"}`
-	var d freetubeData
+	var d importData
 	if found, err := d.readFreetube(strings.NewReader(old)); err != nil || !found {
 		t.Fatalf("got %v, %v", found, err)
 	}

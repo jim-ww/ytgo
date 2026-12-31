@@ -9,7 +9,7 @@ A small YouTube client for the terminal. Search, subscribe and keep playlists wi
 - Subscriptions with a feed of the latest videos, tags to sort them, playlists, watch later and history
 - Thumbnails in terminals that support sixel
 - Audio only playback, playing whole lists, and resuming where you stopped
-- Import from [FreeTube](https://freetubeapp.io), including watch positions
+- Import from [FreeTube](https://freetubeapp.io) and YouTube
 
 ## Install
 
@@ -32,7 +32,7 @@ ytgo                    # start with an empty search
 ytgo lofi hip hop       # search right away
 ytgo -t                 # play videos inside the terminal
 ytgo -config work.json  # use another config file
-ytgo -import file...    # import from FreeTube and exit
+ytgo -import file...    # import from FreeTube or YouTube and exit
 ytgo -version
 ```
 
@@ -54,13 +54,16 @@ Press `?` for all keys. The most important ones:
 | `S` | sort subscriptions, history or playlist |
 | `c` | open the channel |
 
-### Import from FreeTube
+### Import
 
 ```sh
 ytgo -import ~/.config/FreeTube/*.db
+ytgo -import subscriptions.csv watch-history.json
 ```
 
-Imports subscriptions, history and playlists. Profiles become tags.
+From FreeTube, this imports subscriptions, history and playlists. Profiles become tags.
+
+From YouTube, it imports the subscriptions and history of a [Google Takeout](https://takeout.google.com) export. Choose JSON as the format of the history there.
 
 ## Configuration
 
