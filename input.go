@@ -3,6 +3,8 @@ package main
 import (
 	"slices"
 	"unicode"
+
+	"github.com/gdamore/tcell/v3"
 )
 
 // input is a single line text field.
@@ -22,6 +24,19 @@ func (in *input) insert(s string) {
 	r := []rune(s)
 	in.text = slices.Insert(in.text, in.cursor, r...)
 	in.cursor += len(r)
+}
+
+// edit applies a key press, be it an editing key or text to insert, and
+// reports whether it was one of these.
+func (in *input) edit(key string, ev *tcell.EventKey) bool {
+	if in.handle(key) {
+		return true
+	}
+	if ev.Key() != tcell.KeyRune || ev.Modifiers()&(tcell.ModCtrl|tcell.ModAlt|tcell.ModMeta) != 0 {
+		return false
+	}
+	in.insert(ev.Str())
+	return true
 }
 
 // handle applies an editing key and reports whether it was one.

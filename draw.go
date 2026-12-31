@@ -38,13 +38,16 @@ var helpKeys = [][2]string{
 	{"x", "stop playback"},
 	{"w", "add to or remove from watch later"},
 	{"c", "open channel"},
+	{"s", "subscribe to channel, or unsubscribe"},
+	{"o", "open a subscribed channel"},
+	{"S r", "sort, refresh subscriptions"},
 	{"y", "copy link"},
 	{"d", "remove from history or watch later"},
 	{"", ""},
 	{"/", "search, or filter outside the search tab"},
 	{"↑ ↓", "go through past searches, in the search field"},
 	{"esc", "clear filter, close channel"},
-	{"tab, 1-4", "switch tab"},
+	{"tab, 1-5", "switch tab"},
 	{"j k ↓ ↑", "move"},
 	{"ctrl+d ctrl+u", "move half a page"},
 	{"g G", "go to first, last"},
@@ -97,9 +100,12 @@ func (a *app) draw() {
 
 	a.drawTabs(lay)
 	var thumb thumbnail
-	if a.help {
+	switch {
+	case a.help:
 		a.drawHelp(lay)
-	} else {
+	case a.picker != nil:
+		a.drawPicker(lay)
+	default:
 		a.drawInput(lay)
 		a.drawList(lay)
 		if v, ok := a.tab.current(); ok && lay.preview.height > 0 {
@@ -132,35 +138,46 @@ func (a *app) print(x, y, width int, s string, style tcell.Style) int {
 }
 
 func (a *app) drawTabs(lay layout) {
+	labels := make([]string, len(a.tabs()))
+	total := 1
+	for i, l := range a.tabs() {
+		labels[i] = fmt.Sprintf(" %d %s ", i+1, displaywidth.TruncateString(l.name, 30, "…"))
+		total += displaywidth.String(labels[i]) + 1
+	}
 	x := 1
 	for i, l := range a.tabs() {
 		style := styleDim
 		if l == a.tab {
 			style = styleActive
+		} else if total > lay.width {
+			labels[i] = fmt.Sprintf(" %d ", i+1)
 		}
-		label := displaywidth.TruncateString(l.name, 30, "…")
-		x = a.print(x, tabRow, lay.width-x, fmt.Sprintf(" %d %s ", i+1, label), style) + 1
+		x = a.print(x, tabRow, lay.width-x, labels[i], style) + 1
 	}
 }
 
 func (a *app) drawInput(lay layout) {
+	placeholder := "Filter " + strings.ToLower(a.tab.name)
+	switch a.tab {
+	case a.search:
+		placeholder = "Search YouTube"
+	case a.channel:
+		placeholder = "Filter loaded videos"
+	}
+	a.drawField(lay, &a.tab.input, placeholder, a.typing)
+}
+
+// drawField draws in at the top of the screen.
+func (a *app) drawField(lay layout, in *input, placeholder string, active bool) {
 	const left = 3
 	style := styleDim
-	if a.typing {
+	if active {
 		style = styleAccent
 	}
 	a.screen.PutStrStyled(1, inputRow, "/", style)
 	a.screen.PutStrStyled(0, inputRow+1, strings.Repeat("─", lay.width), style)
 
-	in := &a.tab.input
 	if len(in.text) == 0 {
-		placeholder := "Filter " + strings.ToLower(a.tab.name)
-		switch a.tab {
-		case a.search:
-			placeholder = "Search YouTube"
-		case a.channel:
-			placeholder = "Filter loaded videos"
-		}
 		a.print(left, inputRow, lay.width-left, placeholder, styleDim)
 	}
 
@@ -171,7 +188,7 @@ func (a *app) drawInput(lay layout) {
 		start++
 	}
 	a.print(left, inputRow, width+1, string(in.text[start:]), styleText)
-	if a.typing {
+	if active {
 		a.screen.ShowCursor(left+displaywidth.String(string(in.text[start:in.cursor])), inputRow)
 	}
 }
@@ -182,7 +199,7 @@ func (a *app) drawList(lay layout) {
 		message := l.empty
 		switch {
 		case l.loading:
-			message = "Loading…"
+			message = "Loading…" + l.progress
 		case len(l.all) > 0:
 			message = "Nothing matches the filter"
 		}
@@ -205,7 +222,10 @@ func (a *app) drawList(lay layout) {
 		if a.library.isSaved(v.ID) {
 			x = a.print(x, y+1, lay.listWidth-x, "★ ", styleSaved)
 		}
-		a.print(x, y+1, lay.listWidth-x, joinNonEmpty(" · ", v.Channel, v.Duration, v.Views, v.Published), styleDim)
+		if l != a.history && a.library.isWatched(v.ID) {
+			x = a.print(x, y+1, lay.listWidth-x, "✓ ", styleAccent)
+		}
+		a.print(x, y+1, lay.listWidth-x, joinNonEmpty(" · ", v.Channel, v.Duration, v.Views, v.age()), styleDim)
 	}
 }
 
@@ -252,7 +272,11 @@ func (a *app) drawPreview(lay layout, v video) thumbnail {
 	if area.height > detailsHeight {
 		y++
 	}
-	for _, s := range []string{v.Channel, v.Duration, v.Views, v.Published} {
+	name := v.Channel
+	if a.library.isSubscribed(v.ChannelID) {
+		name += " (subscribed)"
+	}
+	for _, s := range []string{name, v.Duration, v.Views, v.age()} {
 		if s != "" && y < bottom {
 			a.print(area.x, y, area.width, s, styleText)
 			y++
@@ -275,10 +299,13 @@ func (a *app) drawHelp(lay layout) {
 func (a *app) drawStatus(lay layout) {
 	y := lay.height - 2
 	right := lay.width - 1
-	if l := a.tab; len(l.visible) > 0 && !a.help {
+	if l := a.tab; len(l.visible) > 0 && !a.help && a.picker == nil {
 		position := fmt.Sprintf("%d/%d", l.selected+1, len(l.visible))
+		if l == a.subscriptions {
+			position = feedSortNames[a.feedSort] + "  " + position
+		}
 		if l.loading {
-			position = "Loading more…  " + position
+			position = "Loading…" + l.progress + "  " + position
 		}
 		right -= displaywidth.String(position)
 		a.print(right, y, lay.width-right, position, styleDim)
@@ -301,10 +328,12 @@ func (a *app) drawStatus(lay layout) {
 }
 
 func (a *app) drawHints(lay layout) {
-	hints := [][2]string{{"enter", "play"}, {"/", "search"}, {"?", "help"}, {"q", "quit"}, {"a", "audio"}, {"w", "watch later"}, {"c", "channel"}}
+	hints := [][2]string{{"enter", "play"}, {"/", "search"}, {"?", "help"}, {"q", "quit"}, {"a", "audio"}, {"w", "watch later"}, {"c", "channel"}, {"s", "subscribe"}, {"o", "open channel"}}
 	switch {
 	case a.help:
 		hints = [][2]string{{"any key", "close help"}}
+	case a.picker != nil:
+		hints = [][2]string{{"enter", "open"}, {"↑ ↓", "move"}, {"esc", "close"}}
 	case a.typing && a.tab == a.search:
 		hints = [][2]string{{"enter", "search"}, {"esc", "back to list"}, {"ctrl+c", "quit"}}
 		if a.cfg.SearchHistory && len(a.library.Searches) > 0 {
@@ -312,7 +341,10 @@ func (a *app) drawHints(lay layout) {
 		}
 	case a.typing:
 		hints = [][2]string{{"enter", "keep filter"}, {"esc", "clear"}, {"ctrl+c", "quit"}}
-	case len(a.playing) > 0:
+	case a.tab == a.subscriptions:
+		hints = slices.Insert(hints, 1, [2]string{"S", "sort"}, [2]string{"r", "refresh"})
+	}
+	if len(a.playing) > 0 && !a.typing && !a.help && a.picker == nil {
 		hints = slices.Insert(hints, 1, [2]string{"x", "stop"})
 	}
 	x, y := 1, lay.height-1

@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	youtubeAPI    = "https://www.youtube.com/youtubei/v1"
+	youtubeURL    = "https://www.youtube.com"
 	clientVersion = "2.20261222.00.00"
 
 	// Opaque filters understood by the API.
@@ -23,17 +23,30 @@ const (
 )
 
 type video struct {
-	ID        string `json:"id"`
-	Title     string `json:"title"`
-	Channel   string `json:"channel"`
-	ChannelID string `json:"channel_id"`
-	Duration  string `json:"duration"`
-	Views     string `json:"views"`
-	Published string `json:"published"`
-	Thumbnail string `json:"thumbnail"`
+	ID          string    `json:"id"`
+	Title       string    `json:"title"`
+	Channel     string    `json:"channel"`
+	ChannelID   string    `json:"channel_id"`
+	Duration    string    `json:"duration"`
+	Views       string    `json:"views"`
+	Published   string    `json:"published"`             // relative to when it was found
+	PublishedAt time.Time `json:"published_at,omitzero"` // if known
+	Thumbnail   string    `json:"thumbnail"`
 }
 
 func (v video) url() string { return "https://www.youtube.com/watch?v=" + v.ID }
+
+func (v video) age() string {
+	if v.PublishedAt.IsZero() {
+		return v.Published
+	}
+	return ago(v.PublishedAt, time.Now())
+}
+
+type channel struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
 
 // page is one batch of results. next continues the listing and is empty on
 // the last page.
@@ -42,14 +55,14 @@ type page struct {
 	next   string
 }
 
-// youtube talks to the JSON API behind the YouTube website.
+// youtube talks to the JSON API behind the YouTube website and to its feeds.
 type youtube struct {
 	baseURL string
 	client  *http.Client
 }
 
 func newYouTube() *youtube {
-	return &youtube{baseURL: youtubeAPI, client: &http.Client{Timeout: 15 * time.Second}}
+	return &youtube{baseURL: youtubeURL, client: &http.Client{Timeout: 15 * time.Second}}
 }
 
 // search returns videos matching query. A non-empty token fetches a later page.
@@ -61,14 +74,14 @@ func (y *youtube) search(ctx context.Context, query, token string) (page, error)
 }
 
 // channelVideos returns the uploads of a channel, newest first.
-func (y *youtube) channelVideos(ctx context.Context, id, name, token string) (page, error) {
-	req := map[string]any{"browseId": id, "params": paramsVideosTab}
+func (y *youtube) channelVideos(ctx context.Context, ch channel, token string) (page, error) {
+	req := map[string]any{"browseId": ch.ID, "params": paramsVideosTab}
 	if token != "" {
 		req = map[string]any{"continuation": token}
 	}
 	p, err := y.call(ctx, "browse", req)
 	for i := range p.videos {
-		p.videos[i].Channel, p.videos[i].ChannelID = name, id
+		p.videos[i].Channel, p.videos[i].ChannelID = ch.Name, ch.ID
 	}
 	return p, err
 }
@@ -84,29 +97,44 @@ func (y *youtube) call(ctx context.Context, endpoint string, body map[string]any
 	if err != nil {
 		return page{}, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, y.baseURL+"/"+endpoint+"?prettyPrint=false", bytes.NewReader(data))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, y.baseURL+"/youtubei/v1/"+endpoint+"?prettyPrint=false", bytes.NewReader(data))
 	if err != nil {
 		return page{}, err
 	}
 	req.Header.Set("Content-Type", "application/json")
 
-	resp, err := y.client.Do(req)
+	resp, err := y.do(req)
 	if err != nil {
-		if urlErr, ok := errors.AsType[*url.Error](err); ok {
-			err = urlErr.Err // the URL is only noise to the user
-		}
-		return page{}, fmt.Errorf("youtube: %w", err)
+		return page{}, err
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return page{}, fmt.Errorf("youtube: %s", resp.Status)
-	}
 
 	var r response
 	if err := json.NewDecoder(resp.Body).Decode(&r); err != nil {
 		return page{}, fmt.Errorf("youtube: decode response: %w", err)
 	}
 	return r.page(), nil
+}
+
+// do sends req and turns unsuccessful responses into errors.
+func (y *youtube) do(req *http.Request) (*http.Response, error) {
+	resp, err := y.client.Do(req)
+	if err != nil {
+		if urlErr, ok := errors.AsType[*url.Error](err); ok {
+			err = urlErr.Err // the URL is only noise to the user
+		}
+		return nil, fmt.Errorf("youtube: %w", err)
+	}
+	switch resp.StatusCode {
+	case http.StatusOK:
+		return resp, nil
+	case http.StatusNotFound:
+		err = errNotFound
+	default:
+		err = fmt.Errorf("youtube: %s", resp.Status)
+	}
+	resp.Body.Close()
+	return nil, err
 }
 
 // The types below mirror the parts of the API responses that hold videos.

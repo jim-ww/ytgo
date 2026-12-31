@@ -79,10 +79,18 @@ func (t *thumbnails) load(ctx context.Context, v video) ([]byte, error) {
 		return data, nil
 	}
 
-	data, err := t.download(ctx, v.Thumbnail)
-	if err != nil {
-		// This one exists for every video, unlike the listed sizes.
-		data, err = t.download(ctx, "https://i.ytimg.com/vi/"+v.ID+"/mqdefault.jpg")
+	// Not every video comes with a URL. Of the well-known ones, the large size
+	// may be missing, but the small one always exists.
+	base := "https://i.ytimg.com/vi/" + v.ID
+	var data []byte
+	var err error
+	for _, url := range []string{v.Thumbnail, base + "/hq720.jpg", base + "/mqdefault.jpg"} {
+		if url == "" {
+			continue
+		}
+		if data, err = t.download(ctx, url); err == nil {
+			break
+		}
 	}
 	if err != nil {
 		return nil, err

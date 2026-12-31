@@ -19,10 +19,11 @@ type list struct {
 	offset   int // first visible row
 
 	// fetch loads the page after token. It is nil for lists that are complete.
-	fetch   func(ctx context.Context, token string) (page, error)
-	next    string
-	loading bool
-	cancel  context.CancelFunc // aborts the running fetch, if loading
+	fetch    func(ctx context.Context, token string) (page, error)
+	next     string
+	loading  bool
+	progress string             // of loading, if known
+	cancel   context.CancelFunc // aborts the running fetch, if loading
 }
 
 // reset empties the list and makes fetch the source of its videos.
@@ -37,6 +38,7 @@ func (l *list) abort() {
 	if l.loading {
 		l.cancel()
 		l.loading = false
+		l.progress = ""
 	}
 }
 

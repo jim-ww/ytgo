@@ -13,13 +13,14 @@ import (
 const maxHistory = 1000
 
 // library is the user's local data, stored as JSON. All lists are ordered
-// newest first.
+// newest first, except for the subscriptions.
 type library struct {
 	path string
 
-	History    []video  `json:"history"`
-	WatchLater []video  `json:"watch_later"`
-	Searches   []string `json:"searches"`
+	History       []video   `json:"history"`
+	WatchLater    []video   `json:"watch_later"`
+	Searches      []string  `json:"searches"`
+	Subscriptions []channel `json:"subscriptions"`
 }
 
 func openLibrary(path string) (*library, error) {
@@ -87,6 +88,23 @@ func (l *library) setWatchLater(v video, saved bool) error {
 			l.WatchLater = append([]video{v}, l.WatchLater...)
 		}
 	})
+}
+
+func (l *library) setSubscribed(ch channel, subscribed bool) error {
+	return l.update(func() {
+		l.Subscriptions = slices.DeleteFunc(l.Subscriptions, func(s channel) bool { return s.ID == ch.ID })
+		if subscribed {
+			l.Subscriptions = append(l.Subscriptions, ch)
+		}
+	})
+}
+
+func (l *library) isSubscribed(channelID string) bool {
+	return slices.ContainsFunc(l.Subscriptions, func(ch channel) bool { return ch.ID == channelID })
+}
+
+func (l *library) isWatched(id string) bool {
+	return slices.ContainsFunc(l.History, func(v video) bool { return v.ID == id })
 }
 
 func (l *library) isSaved(id string) bool {

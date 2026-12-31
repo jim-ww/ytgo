@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -16,6 +17,9 @@ type config struct {
 	ThumbDir      string `json:"thumb_dir"`      // thumbnail cache
 	TerminalVideo bool   `json:"terminal_video"` // play video inside the terminal
 	SearchHistory bool   `json:"search_history"` // remember searches
+
+	VideosPerChannel int    `json:"videos_per_channel"` // in the subscription feed, up to 15
+	FeedSort         string `json:"feed_sort"`          // one of feedOrders
 }
 
 func defaultConfigPath() string {
@@ -38,9 +42,11 @@ func defaultDataPath() string {
 // path means the default location, where a missing file is not an error.
 func loadConfig(path string) (config, error) {
 	cfg := config{
-		DataPath:      defaultDataPath(),
-		ThumbDir:      filepath.Join(os.TempDir(), "ytgo-thumbs"),
-		SearchHistory: true,
+		DataPath:         defaultDataPath(),
+		ThumbDir:         filepath.Join(os.TempDir(), "ytgo-thumbs"),
+		SearchHistory:    true,
+		VideosPerChannel: maxFeedVideos,
+		FeedSort:         feedOrders[0],
 	}
 
 	optional := path == ""
@@ -60,6 +66,12 @@ func loadConfig(path string) (config, error) {
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&cfg); err != nil {
 		return cfg, fmt.Errorf("parse %s: %w", path, err)
+	}
+	if cfg.VideosPerChannel < 1 || cfg.VideosPerChannel > maxFeedVideos {
+		return cfg, fmt.Errorf("%s: videos_per_channel must be between 1 and %d", path, maxFeedVideos)
+	}
+	if !slices.Contains(feedOrders, cfg.FeedSort) {
+		return cfg, fmt.Errorf("%s: feed_sort must be one of %s", path, strings.Join(feedOrders, ", "))
 	}
 	cfg.DataPath = expandHome(cfg.DataPath)
 	cfg.ThumbDir = expandHome(cfg.ThumbDir)

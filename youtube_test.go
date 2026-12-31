@@ -84,7 +84,7 @@ func TestSearch(t *testing.T) {
 func TestChannelVideos(t *testing.T) {
 	yt, _ := serve(t, http.StatusOK, channelResponse)
 
-	p, err := yt.channelVideos(t.Context(), "UC123", "Go", "token")
+	p, err := yt.channelVideos(t.Context(), channel{ID: "UC123", Name: "Go"}, "token")
 	if err != nil {
 		t.Fatal(err)
 	}

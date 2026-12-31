@@ -25,17 +25,23 @@ type app struct {
 	ctx     context.Context // done when the app exits
 	updates chan func()
 
-	search     *list
-	watchLater *list
-	history    *list
-	channel    *list // nil unless a channel is open
-	tab        *list
-	previous   *list // tab to return to from channel
+	search        *list
+	subscriptions *list
+	watchLater    *list
+	history       *list
+	channel       *list   // nil unless a channel is open
+	opened        channel // the one shown in channel
+	tab           *list
+	previous      *list // tab to return to from channel
 
 	recalled int    // position in the past searches, 0 being draft
 	draft    string // what was typed before recalling a search
 
-	typing   bool // keys go to the input of tab
+	feedSort  string
+	feedStale bool // needs loading when its tab is opened
+
+	picker   *picker // shown instead of the tab, if any
+	typing   bool    // keys go to the input of tab
 	pasting  bool
 	help     bool
 	quitting bool
@@ -50,13 +56,16 @@ type app struct {
 
 func newApp(cfg config, lib *library) *app {
 	a := &app{
-		cfg:        cfg,
-		library:    lib,
-		youtube:    newYouTube(),
-		updates:    make(chan func()),
-		search:     &list{name: "Search", empty: "Press / to search YouTube"},
-		watchLater: &list{name: "Watch later", empty: "Nothing saved yet, press w on a video to add it"},
-		history:    &list{name: "History", empty: "Videos you play show up here"},
+		cfg:           cfg,
+		library:       lib,
+		youtube:       newYouTube(),
+		updates:       make(chan func()),
+		search:        &list{name: "Search", empty: "Press / to search YouTube"},
+		watchLater:    &list{name: "Watch later", empty: "Nothing saved yet, press w on a video to add it"},
+		subscriptions: &list{name: "Subscriptions", empty: "No videos yet, press s on a video to subscribe to its channel"},
+		feedSort:      cfg.FeedSort,
+		feedStale:     true,
+		history:       &list{name: "History", empty: "Videos you play show up here"},
 	}
 	a.images = newImageCache(newThumbnails(cfg.ThumbDir).sixel, a.post)
 	a.tab = a.search
@@ -141,7 +150,9 @@ func (a *app) handleEvent(ev tcell.Event) {
 		key := keyName(ev)
 		switch {
 		case a.pasting:
-			if a.typing && ev.Key() == tcell.KeyRune {
+			if a.picker != nil {
+				a.picker.paste(ev)
+			} else if a.typing && ev.Key() == tcell.KeyRune {
 				a.tab.input.insert(ev.Str())
 				a.inputChanged()
 			}
@@ -151,6 +162,9 @@ func (a *app) handleEvent(ev tcell.Event) {
 			a.redraw()
 		case a.help:
 			a.help = false
+		case a.picker != nil:
+			a.status = ""
+			a.handlePickerKey(key, ev)
 		case a.typing:
 			a.status = ""
 			a.handleInputKey(key, ev)
@@ -184,10 +198,7 @@ func (a *app) handleInputKey(key string, ev *tcell.EventKey) {
 	case "tab":
 		a.typing = false
 	default:
-		if a.tab.input.handle(key) {
-			a.inputChanged()
-		} else if ev.Key() == tcell.KeyRune && ev.Modifiers()&(tcell.ModCtrl|tcell.ModAlt|tcell.ModMeta) == 0 {
-			a.tab.input.insert(ev.Str())
+		if a.tab.input.edit(key, ev) {
 			a.inputChanged()
 		}
 	}
@@ -244,7 +255,7 @@ func (a *app) handleListKey(key string) {
 		a.cycleTab(1)
 	case "shift+tab":
 		a.cycleTab(-1)
-	case "1", "2", "3", "4":
+	case "1", "2", "3", "4", "5":
 		if i := int(key[0] - '1'); i < len(a.tabs()) {
 			a.openTab(a.tabs()[i])
 		}
@@ -268,6 +279,25 @@ func (a *app) handleListKey(key string) {
 
 	case "x":
 		a.stopPlayback()
+	case "o":
+		a.pickChannel()
+	case "s":
+		if a.tab == a.channel {
+			a.toggleSubscription(a.opened)
+		} else if v, ok := l.current(); ok {
+			a.toggleSubscription(channel{v.ChannelID, v.Channel})
+		}
+	case "r":
+		if a.tab == a.subscriptions {
+			a.loadFeed()
+		}
+	case "S":
+		if a.tab == a.subscriptions {
+			i := slices.Index(feedOrders, a.feedSort)
+			a.feedSort = feedOrders[(i+1)%len(feedOrders)]
+			a.showFeed(l.all)
+			a.moveTo(0)
+		}
 	default:
 		if v, ok := l.current(); ok {
 			a.handleVideoKey(key, v)
@@ -300,7 +330,7 @@ func (a *app) handleVideoKey(key string, v video) {
 		}
 		a.refreshLibrary()
 	case "c":
-		a.openChannel(v)
+		a.openChannel(channel{v.ChannelID, v.Channel})
 	case "y":
 		a.screen.SetClipboard([]byte(v.url()))
 		a.status = "Copied " + v.url()
@@ -317,6 +347,7 @@ func (a *app) handleMouse(ev *tcell.EventMouse) {
 		if clicked {
 			a.help = false
 		}
+	case a.picker != nil: // keyboard only
 	case ev.Buttons()&tcell.WheelDown != 0:
 		a.moveTo(a.tab.selected + 1)
 	case ev.Buttons()&tcell.WheelUp != 0:
@@ -356,7 +387,7 @@ func (a *app) report(err error) bool {
 }
 
 func (a *app) tabs() []*list {
-	tabs := []*list{a.search, a.watchLater, a.history}
+	tabs := []*list{a.search, a.subscriptions, a.watchLater, a.history}
 	if a.channel != nil {
 		tabs = append(tabs, a.channel)
 	}
@@ -366,6 +397,9 @@ func (a *app) tabs() []*list {
 func (a *app) openTab(l *list) {
 	a.tab = l
 	a.typing = false
+	if l == a.subscriptions && a.feedStale {
+		a.loadFeed()
+	}
 }
 
 func (a *app) cycleTab(step int) {
@@ -407,24 +441,133 @@ func (a *app) submitSearch() {
 	a.loadMore(a.search)
 }
 
-func (a *app) openChannel(v video) {
-	if a.tab == a.channel {
+func (a *app) openChannel(ch channel) {
+	if a.tab == a.channel && ch == a.opened {
 		return
 	}
-	if v.ChannelID == "" {
+	if ch.ID == "" {
 		a.status = "This video has no channel to open"
 		return
 	}
 	if a.channel != nil {
 		a.channel.abort()
 	}
-	a.previous = a.tab
-	a.channel = &list{name: v.Channel, empty: "No videos found"}
+	if a.tab != a.channel {
+		a.previous = a.tab
+	}
+	a.opened = ch
+	a.channel = &list{name: ch.Name, empty: "No videos found"}
 	a.channel.reset(func(ctx context.Context, token string) (page, error) {
-		return a.youtube.channelVideos(ctx, v.ChannelID, v.Channel, token)
+		return a.youtube.channelVideos(ctx, ch, token)
 	})
 	a.openTab(a.channel)
 	a.loadMore(a.channel)
+}
+
+// pickChannel offers the subscribed channels to open.
+func (a *app) pickChannel() {
+	if len(a.library.Subscriptions) == 0 {
+		a.status = "No subscriptions yet"
+		return
+	}
+	var choices []choice
+	for _, ch := range a.library.Subscriptions {
+		choices = append(choices, choice{ch.Name, func() { a.openChannel(ch) }})
+	}
+	slices.SortStableFunc(choices, func(a, b choice) int {
+		return strings.Compare(strings.ToLower(a.name), strings.ToLower(b.name))
+	})
+	a.picker = newPicker("Open channel", choices)
+}
+
+func (a *app) toggleSubscription(ch channel) {
+	if ch.ID == "" {
+		a.status = "This video has no channel to subscribe to"
+		return
+	}
+	subscribe := !a.library.isSubscribed(ch.ID)
+	if !a.report(a.library.setSubscribed(ch, subscribe)) {
+		return
+	}
+	if subscribe {
+		a.status = "Subscribed to " + ch.Name
+		a.feedStale = true
+		return
+	}
+	a.status = "Unsubscribed from " + ch.Name
+	a.subscriptions.setVideos(withoutChannel(a.subscriptions.all, ch.ID))
+}
+
+// showFeed lists videos in the chosen order. The selection stays on its video,
+// unless it is at the top.
+func (a *app) showFeed(videos []video) {
+	l := a.subscriptions
+	current, _ := l.current()
+	sortFeed(videos, a.feedSort)
+	l.setVideos(videos)
+	if l.selected > 0 {
+		l.moveTo(slices.IndexFunc(l.visible, func(v video) bool { return v.ID == current.ID }))
+	}
+}
+
+// loadFeed fetches the latest videos of all subscriptions. They replace the
+// previous ones channel by channel.
+func (a *app) loadFeed() {
+	l := a.subscriptions
+	l.abort()
+	a.feedStale = false
+	channels := slices.Clone(a.library.Subscriptions)
+	if len(channels) == 0 {
+		return
+	}
+
+	ctx, cancel := context.WithCancel(a.ctx)
+	l.loading, l.cancel = true, cancel
+	var (
+		done    int
+		failed  []string
+		lastErr error
+	)
+	update := func(ch channel, videos []video, err error) {
+		done++
+		l.progress = fmt.Sprintf(" %d of %d channels", done, len(channels))
+		if err != nil {
+			failed = append(failed, ch.Name)
+			lastErr = err
+			return
+		}
+		if a.library.isSubscribed(ch.ID) { // still
+			a.showFeed(append(withoutChannel(l.all, ch.ID), videos...))
+		}
+	}
+	finish := func() {
+		l.abort()
+		switch len(failed) {
+		case 0:
+		case len(channels):
+			a.report(lastErr)
+			a.feedStale = true
+		default:
+			a.status = fmt.Sprintf("Could not load %d of %d channels: %s", len(failed), len(channels), strings.Join(failed, ", "))
+		}
+	}
+	post := func(f func()) {
+		a.post(func() {
+			if ctx.Err() == nil { // not superseded
+				f()
+			}
+		})
+	}
+	go func() {
+		a.youtube.feed(ctx, channels, a.cfg.VideosPerChannel, func(ch channel, videos []video, err error) {
+			post(func() { update(ch, videos, err) })
+		})
+		post(finish)
+	}()
+}
+
+func withoutChannel(videos []video, id string) []video {
+	return slices.DeleteFunc(videos, func(v video) bool { return v.ChannelID == id })
 }
 
 // moveTo selects a video and fetches the next page when the end gets close.
