@@ -55,6 +55,11 @@ func TestLoadConfig(t *testing.T) {
 		t.Error("no error for unknown thumbnails")
 	}
 
+	write(`{"play_in_background": "sometimes"}`)
+	if _, err := loadConfig(path); err == nil {
+		t.Error("no error for an unknown background mode")
+	}
+
 	write(`{"typo": 1}`)
 	if _, err := loadConfig(path); err == nil {
 		t.Error("no error for an unknown key")

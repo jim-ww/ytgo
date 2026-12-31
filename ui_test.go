@@ -1085,6 +1085,28 @@ func TestUIQuitWhilePlaying(t *testing.T) {
 	}
 }
 
+// With play_in_background set, quitting does not ask.
+func TestUIQuitWithoutAsking(t *testing.T) {
+	installFakeMPV(t)
+	for mode, stops := range map[string]bool{"always": false, "never": true} {
+		u := newUI(t, 100, 20)
+		u.cfg.PlayInBackground = mode
+		u.press("/", "x", "enter", "a", "enter")
+		u.waitFor(func() bool { return u.player.progress.started })
+		p := u.player
+		u.press("q")
+		if !u.quitting {
+			t.Errorf("%s: does not quit", mode)
+		}
+		u.close()
+		if p.stopped != stops {
+			t.Errorf("%s: stopped is %t", mode, p.stopped)
+		}
+		p.stop()
+		u.waitFor(func() bool { return u.player == nil })
+	}
+}
+
 // Switching the mode goes on from where it was, in a new mpv that takes the place
 // of the one before.
 func TestUISwitchMode(t *testing.T) {

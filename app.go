@@ -186,13 +186,25 @@ func (a *app) close() {
 	}
 }
 
-// quit exits, but first asks what to do with what is playing, if anything.
+// quit exits. If something is playing, it first asks what to do with that, unless
+// the config tells.
 func (a *app) quit() {
-	if a.live() != nil {
+	switch {
+	case a.live() == nil || a.cfg.PlayInBackground == "never":
+		a.quitting = true
+	case a.cfg.PlayInBackground == "always":
+		a.quitDetached()
+	default:
 		a.leaving = true
-		return
 	}
-	a.quitting = true
+}
+
+// quitDetached exits, but leaves what is playing on.
+func (a *app) quitDetached() {
+	if p := a.live(); p != nil && p.progress.paused && p.audioOnly {
+		p.resume() // there is no window to do it in
+	}
+	a.detached, a.quitting = true, true
 }
 
 // handleLeavingKey takes the answer to the question of quit. Keys that are none
@@ -201,10 +213,7 @@ func (a *app) handleLeavingKey(key string) {
 	a.leaving = false
 	switch key {
 	case "y", "Y":
-		if p := a.live(); p != nil && p.progress.paused && p.audioOnly {
-			p.resume() // there is no window to do it in
-		}
-		a.detached, a.quitting = true, true
+		a.quitDetached()
 	case "n", "N", "ctrl+c":
 		a.quitting = true
 	}

@@ -28,6 +28,8 @@ type config struct {
 	VideoDir     string `json:"video_dir"`      // where to keep videos
 	VideoCacheMB int    `json:"video_cache_mb"` // for how many to keep, 0 for none
 
+	PlayInBackground string `json:"play_in_background"` // after quitting, one of backgroundModes
+
 	MaxHeight int `json:"max_height"` // of videos in pixels, 0 for any
 
 	// Cookies to play videos with, either from a file in Netscape format or
@@ -35,6 +37,10 @@ type config struct {
 	CookiesFile        string `json:"cookies_file"`
 	CookiesFromBrowser string `json:"cookies_from_browser"`
 }
+
+// backgroundModes are the values of play_in_background, the first one being the
+// default.
+var backgroundModes = []string{"ask", "always", "never"}
 
 func defaultConfigPath() string {
 	dir, err := os.UserConfigDir()
@@ -75,6 +81,7 @@ func loadConfig(path string) (config, error) {
 		Resume:           true,
 		VideosPerChannel: maxFeedVideos,
 		FeedSort:         feedOrders[0],
+		PlayInBackground: backgroundModes[0],
 	}
 
 	optional := path == ""
@@ -106,6 +113,9 @@ func loadConfig(path string) (config, error) {
 	}
 	if !slices.Contains(feedOrders, cfg.FeedSort) {
 		return cfg, fmt.Errorf("%s: feed_sort must be one of %s", path, strings.Join(feedOrders, ", "))
+	}
+	if !slices.Contains(backgroundModes, cfg.PlayInBackground) {
+		return cfg, fmt.Errorf("%s: play_in_background must be one of %s", path, strings.Join(backgroundModes, ", "))
 	}
 	if cfg.CookiesFile != "" && cfg.CookiesFromBrowser != "" {
 		// yt-dlp would overwrite the file with the cookies of the browser.
