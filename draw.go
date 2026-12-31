@@ -396,15 +396,15 @@ func (a *app) drawHints(lay layout) {
 	case a.picker != nil:
 		hints = [][2]string{{"enter", "select"}, {"↑ ↓", "move"}, {"esc", "close"}}
 	case a.typing && a.tab == a.search:
-		hints = [][2]string{{"enter", "search"}, {"ctrl+t", "search " + a.searchKind.next().String()}, {"esc", "back to list"}, {"ctrl+c", "quit"}}
+		hints = [][2]string{{"enter", "search"}, {"ctrl+t", a.searchKind.next().String()}, {"esc", "back"}, {"ctrl+c", "quit"}}
 		if a.cfg.SearchHistory && len(a.library.Searches) > 0 {
-			hints = slices.Insert(hints, 1, [2]string{"↑ ↓", "past searches"})
+			hints = slices.Insert(hints, 1, [2]string{"↑ ↓", "history"})
 		}
 		if search, _ := a.suggestion(); search != "" {
 			hints = slices.Insert(hints, 1, [2]string{"tab", "complete"})
 		}
 	case a.typing:
-		hints = [][2]string{{"enter", "keep filter"}, {"esc", "clear"}, {"ctrl+c", "quit"}}
+		hints = [][2]string{{"enter", "keep"}, {"esc", "clear"}, {"ctrl+c", "quit"}}
 	default:
 		for _, b := range a.bindings() {
 			if !b.off && b.hint != "" {
@@ -414,11 +414,16 @@ func (a *app) drawHints(lay layout) {
 	}
 	x, y := 1, lay.height-1
 	for _, h := range hints {
-		if x+displaywidth.String(h[0]+" "+h[1]) > lay.width {
+		key, label := h[0], h[1]
+		gap := " "
+		if len(key) == 1 && len(label) > 1 && strings.EqualFold(key, label[:1]) {
+			gap, label = "", label[1:] // the key is part of the word
+		}
+		if x+displaywidth.String(key+gap+label) > lay.width {
 			break
 		}
-		x = a.print(x, y, lay.width-x, h[0], styleAccent) + 1
-		x = a.print(x, y, lay.width-x, h[1], styleDim) + 2
+		x = a.print(x, y, lay.width-x, key, styleAccent) + len(gap)
+		x = a.print(x, y, lay.width-x, label, styleDim) + 2
 	}
 }
 

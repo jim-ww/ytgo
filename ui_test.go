@@ -434,7 +434,7 @@ func TestUISearch(t *testing.T) {
 	u.expect("via yt-dlp  1/25")
 
 	u.press("/", "ctrl+u", "broken", "enter")
-	u.expect("418", "Search does not work right now", "r try again")
+	u.expect("418", "Search does not work right now", "retry")
 	u.press("r")
 	u.expect("418")
 	u.press("/", "ctrl+u", "up", "up")
@@ -447,10 +447,10 @@ func TestUISearchKinds(t *testing.T) {
 	u.press("/", "ctrl+t")
 	u.expect("1 Search: videos", "Search YouTube for videos")
 	u.press("ctrl+t")
-	u.expect("1 Search: playlists", "Search YouTube for playlists", "ctrl+t search channels")
+	u.expect("1 Search: playlists", "Search YouTube for playlists", "ctrl+t channels")
 	u.press("golang", "enter")
-	u.expect("▌ Playlist number 0", "1/2", "enter open", "f search channels")
-	u.refuse("enter play", "p add to playlist")
+	u.expect("▌ Playlist number 0", "1/2", "enter open", "f channels")
+	u.refuse("enter play", "playlist  ")
 	u.press("w", "p", "P", "v") // are for videos
 	if _, err := os.Stat(log); err == nil || u.picker != nil || len(u.library.WatchLater) > 0 {
 		t.Error("a playlist was used as a video")
@@ -461,7 +461,7 @@ func TestUISearchKinds(t *testing.T) {
 	u.expect("▌ Playlist number 1")
 
 	u.press("f") // with the same query
-	u.expect("1 Search: channels", "▌ Found channel 0", "@found0 · 1K subscribers", "f search everything")
+	u.expect("1 Search: channels", "▌ Found channel 0", "@found0 · 1K subscribers", "f everything")
 	u.press("s")
 	u.expect("Subscribed to Found channel 0", "@found0 (subscribed)")
 	u.click(5, listTop+itemHeight)
@@ -471,7 +471,7 @@ func TestUISearchKinds(t *testing.T) {
 	u.expect("Copied https://www.youtube.com/channel/UC0000000000000000000001")
 
 	u.press("f")
-	u.expect("▌ Video number 1", "enter play", "f search videos")
+	u.expect("▌ Video number 1", "enter play", "f videos")
 	u.refuse("Search: ")
 }
 
@@ -505,7 +505,7 @@ func TestUICopyPlaylist(t *testing.T) {
 	u := newUI(t, 160, 20)
 	copied := func() bool { return strings.HasPrefix(u.status, "Copied") }
 	u.press("/", "youtube.com/playlist?list=PL0000000001", "enter")
-	u.expect("1/20", "C copy playlist")
+	u.expect("1/20", "Copy")
 	u.press("C")
 	u.expect("Copy to new playlist: Title of PL0000000001")
 	u.press("enter")
@@ -686,7 +686,7 @@ func TestUIVideoLink(t *testing.T) {
 	u.expect("1 Search: videos", "Press / to search YouTube")
 
 	u.press("/", "ctrl+u", "https://youtu.be/"+failingVideo, "enter")
-	u.expect("no longer on YouTube", "This video cannot be loaded", "r try again")
+	u.expect("no longer on YouTube", "This video cannot be loaded", "retry")
 }
 
 func TestUIPlaylistLink(t *testing.T) {
@@ -720,7 +720,7 @@ func TestUIPlaylists(t *testing.T) {
 	u.expect("Added to Mix")
 	u.press("3")
 	u.expect("▌ Watch later", "1 video", "  Mix", "+ New playlist", "enter open")
-	u.refuse("R rename", "enter play", "Video number")
+	u.refuse("Rename", "enter play", "Video number")
 	u.press("enter")
 	u.expect("3 Playlists: Watch later", "Video number 1", "1/1", "esc back")
 	u.press("esc", "j", "enter")
@@ -733,7 +733,7 @@ func TestUIPlaylists(t *testing.T) {
 	u.press("4", "3")
 	u.expect("3 Playlists: Songs") // still open
 	u.press("3")
-	u.expect("▌ Songs", "empty", "R rename", "D delete")
+	u.expect("▌ Songs", "empty", "Rename", "Delete")
 	u.press("w", "c", "P", "y", "d", "r") // are for videos
 	u.expect("▌ Songs", "empty", "Watch later", "1 video")
 
