@@ -88,6 +88,10 @@ func (a *app) playbackEnded(p *playback, err error) {
 	a.savePosition(p)
 	if err != nil && !p.stopped {
 		a.status = "mpv: " + err.Error()
+		if p.saved() {
+			a.status = "The saved copy did not play, try again to stream it"
+			a.report(a.videos.remove(p.current().ID))
+		}
 	}
 }
 

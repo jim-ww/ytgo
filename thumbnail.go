@@ -12,7 +12,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"slices"
 	"time"
 
 	"github.com/mattn/go-sixel"
@@ -36,28 +35,10 @@ func newThumbnails(dir string) *thumbnails {
 }
 
 // prune deletes the oldest thumbnails until the rest takes at most limit bytes.
-// Files that are not named like a thumbnail are left alone.
 func (t *thumbnails) prune(limit int64) error {
-	entries, err := os.ReadDir(t.dir)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	var files []fs.FileInfo
-	for _, e := range entries {
-		if info, err := e.Info(); err == nil && info.Mode().IsRegular() && videoID.MatchString(e.Name()) {
-			files = append(files, info)
-		}
-	}
-	slices.SortFunc(files, func(a, b fs.FileInfo) int { return b.ModTime().Compare(a.ModTime()) })
-	for _, info := range files {
-		if limit -= info.Size(); limit < 0 {
-			err = errors.Join(err, os.Remove(filepath.Join(t.dir, info.Name())))
-		}
-	}
-	return err
+	return pruneDir(t.dir, limit, func(info fs.FileInfo) (ours, expired bool) {
+		return videoID.MatchString(info.Name()), false
+	})
 }
 
 // sixel returns the thumbnail of v sized width by height pixels and

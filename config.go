@@ -23,6 +23,9 @@ type config struct {
 	FeedSort         string `json:"feed_sort"`          // one of feedOrders
 	HideWatched      bool   `json:"hide_watched"`       // in the subscription feed
 
+	VideoDir     string `json:"video_dir"`      // where to keep videos
+	VideoCacheMB int    `json:"video_cache_mb"` // for how many to keep, 0 for none
+
 	MaxHeight int `json:"max_height"` // of videos in pixels, 0 for any
 
 	// Cookies to play videos with, either from a file in Netscape format or
@@ -47,12 +50,12 @@ func defaultDataPath() string {
 	return filepath.Join(dir, "ytgo", "data.json")
 }
 
-func defaultThumbDir() string {
+func defaultCacheDir(name string) string {
 	dir, err := os.UserCacheDir()
 	if err != nil {
 		dir = os.TempDir()
 	}
-	return filepath.Join(dir, "ytgo", "thumbnails")
+	return filepath.Join(dir, "ytgo", name)
 }
 
 // loadConfig reads the config file at path on top of the defaults. An empty
@@ -60,7 +63,9 @@ func defaultThumbDir() string {
 func loadConfig(path string) (config, error) {
 	cfg := config{
 		DataPath:         defaultDataPath(),
-		ThumbDir:         defaultThumbDir(),
+		ThumbDir:         defaultCacheDir("thumbnails"),
+		VideoDir:         defaultCacheDir("videos"),
+		VideoCacheMB:     4096,
 		SearchHistory:    true,
 		Resume:           true,
 		VideosPerChannel: maxFeedVideos,
@@ -88,8 +93,8 @@ func loadConfig(path string) (config, error) {
 	if cfg.VideosPerChannel < 1 || cfg.VideosPerChannel > maxFeedVideos {
 		return cfg, fmt.Errorf("%s: videos_per_channel must be between 1 and %d", path, maxFeedVideos)
 	}
-	if cfg.MaxHeight < 0 {
-		return cfg, fmt.Errorf("%s: max_height must not be negative", path)
+	if cfg.MaxHeight < 0 || cfg.VideoCacheMB < 0 {
+		return cfg, fmt.Errorf("%s: max_height and video_cache_mb must not be negative", path)
 	}
 	if !slices.Contains(feedOrders, cfg.FeedSort) {
 		return cfg, fmt.Errorf("%s: feed_sort must be one of %s", path, strings.Join(feedOrders, ", "))
@@ -100,6 +105,7 @@ func loadConfig(path string) (config, error) {
 	}
 	cfg.DataPath = expandHome(cfg.DataPath)
 	cfg.ThumbDir = expandHome(cfg.ThumbDir)
+	cfg.VideoDir = expandHome(cfg.VideoDir)
 	cfg.CookiesFile = expandHome(cfg.CookiesFile)
 	return cfg, nil
 }

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -22,6 +24,9 @@ import (
 // that file.
 const fakeMPVLog = "YTGO_FAKE_MPV_LOG"
 
+// fakeMPVPosition is where the fake mpv is in the video.
+const fakeMPVPosition = "YTGO_FAKE_MPV_POSITION"
+
 func TestMain(m *testing.M) {
 	if path := os.Getenv(fakeMPVLog); path != "" {
 		os.Exit(fakeMPV(path, os.Args[1:]))
@@ -31,6 +36,9 @@ func TestMain(m *testing.M) {
 }
 
 func fakeMPV(log string, args []string) int {
+	if slices.Contains(args, "--length=0.1") {
+		return 0 // the check of a recording
+	}
 	if err := os.WriteFile(log, []byte(strings.Join(args, "\n")), 0o600); err != nil {
 		fmt.Println(err)
 		return 1
@@ -39,12 +47,13 @@ func fakeMPV(log string, args []string) int {
 		fmt.Println("cannot play this")
 		return 2
 	}
-	return fakePlayback(strings.Count(strings.Join(args, " "), "https:"))
+	return fakePlayback(slices.DeleteFunc(args, func(arg string) bool { return strings.HasPrefix(arg, "--") }))
 }
 
 // fakePlayback pretends to be 42 seconds into a video of 100 until told to
 // quit. With several videos, it soon skips to the second one.
-func fakePlayback(videos int) int {
+func fakePlayback(sources []string) int {
+	path := sources[0]
 	conn := os.NewFile(3, "ipc")
 	os.NewFile(4, "other end").Close() // to exit along with the test
 	for lines := bufio.NewScanner(conn); lines.Scan(); {
@@ -58,11 +67,16 @@ func fakePlayback(videos int) int {
 		switch fmt.Sprintf("%v", req.Command) {
 		case "[quit]":
 			return 0
+		case "[get_property path]":
+			fmt.Fprintf(conn, `{"request_id":%d,"error":"success","data":%q}`+"\n", req.ID, path)
+		case "[get_property demuxer-cache-state]":
+			fmt.Fprintf(conn, `{"request_id":%d,"error":"success","data":{"eof-cached":true,"cache-end":100,"seekable-ranges":[{"start":0,"end":100}]}}`+"\n", req.ID)
 		case "[get_property duration]":
 			fmt.Fprintf(conn, `{"request_id":%d,"error":"success","data":100.5}`+"\n", req.ID)
 		case "[get_property time-pos]":
-			fmt.Fprintf(conn, `{"request_id":%d,"error":"success","data":42.7}`+"\n", req.ID)
-			if videos > 1 {
+			fmt.Fprintf(conn, `{"request_id":%d,"error":"success","data":%s}`+"\n", req.ID, cmp.Or(os.Getenv(fakeMPVPosition), "42.7"))
+			if len(sources) > 1 {
+				path = sources[1]
 				fmt.Fprintln(conn, `{"event":"property-change","id":2,"name":"playlist-pos","data":1}`)
 			}
 		default:
@@ -151,6 +165,7 @@ func newUI(t *testing.T, width, height int) *ui {
 		t.Fatal(err)
 	}
 	cfg.DataPath, cfg.ThumbDir = filepath.Join(dir, "data.json"), filepath.Join(dir, "thumbs")
+	cfg.VideoDir, cfg.VideoCacheMB = filepath.Join(dir, "videos"), 0
 	lib, err := openLibrary(cfg.DataPath)
 	if err != nil {
 		t.Fatal(err)
@@ -222,6 +237,7 @@ func (u *ui) waitFor(done func() bool) {
 		select {
 		case update := <-u.updates:
 			update()
+		case <-time.After(10 * time.Millisecond):
 		case <-timeout:
 			u.t.Fatalf("timeout, the screen shows:\n%s", u.text())
 		}
@@ -463,6 +479,33 @@ func TestUIPlay(t *testing.T) {
 	if args, err := os.ReadFile(log); err != nil || !strings.Contains(string(args), "--start=42") {
 		t.Errorf("resumed with %q, %v", args, err)
 	}
+}
+
+func TestUIVideoCache(t *testing.T) {
+	log := installFakeMPV(t)
+	t.Setenv(fakeMPVPosition, "1")
+	u := newUI(t, 100, 20)
+	u.cfg.VideoCacheMB = 1
+	u.videos = newVideoCache(u.cfg)
+	stopped := func() bool { return len(u.playing) == 0 }
+
+	u.press("/", "x", "enter")
+	u.refuse("↓ ")
+	u.press("enter")
+	u.waitFor(func() bool { return u.videos.find(testVideo(1).ID, false) != "" })
+	u.expect("↓ Channel 1")
+	u.press("x")
+	u.waitFor(stopped)
+
+	u.press("enter")
+	u.waitFor(func() bool { return u.playing[0].progress.started })
+	args, err := os.ReadFile(log)
+	want := "--force-media-title=Video number 1\n" + u.videos.path(testVideo(1).ID, false)
+	if err != nil || !strings.Contains(string(args), want) || strings.Contains(string(args), "https:") {
+		t.Errorf("mpv was called with %q, %v, want %q", args, err, want)
+	}
+	u.press("x")
+	u.waitFor(stopped)
 }
 
 func TestUIPlayAll(t *testing.T) {

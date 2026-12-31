@@ -63,6 +63,12 @@ ytgo -import ~/.config/FreeTube/*.db
 
 This takes over subscriptions, history and playlists, either from the data directory of FreeTube or from files it exported. Profiles become tags. Importing again only adds what is new.
 
+### Saved videos
+
+A video that has loaded completely while you watched it is kept, marked with `↓`, and plays from the disk the next time, also without a connection. The least recently played ones are deleted to stay within `video_cache_mb`, and a single one may take up to half of it.
+
+Videos are not kept if you resume them or skip ahead of what has loaded, or if YouTube does not offer them as VP9, the only format mpv can save. ytgo prefers that format, so with this on it overrides `ytdl-format` in your `mpv.conf`.
+
 ### Requests to YouTube
 
 ytgo makes as few requests as it can. The feed of a channel is checked when you open the subscriptions, every 1 to 24 hours depending on how often the channel has new videos. `r` checks all of them, at most every 15 minutes. Searches and channel pages are remembered for 10 minutes.
@@ -81,6 +87,8 @@ ytgo reads `~/.config/ytgo/config.json`, or the file given with `-config`. All o
   "search_history": true,
   "resume": true,
   "max_height": 1080,
+  "video_dir": "~/.cache/ytgo/videos",
+  "video_cache_mb": 4096,
   "videos_per_channel": 15,
   "feed_sort": "newest",
   "hide_watched": false,
@@ -96,6 +104,8 @@ ytgo reads `~/.config/ytgo/config.json`, or the file given with `-config`. All o
 | `search_history` | `true` | remember searches, to recall them with `↑` and complete them with `tab` |
 | `resume` | `true` | continue videos where they were stopped |
 | `max_height` | | play videos in at most this quality, e.g. `720` |
+| `video_dir` | `~/.cache/ytgo/videos` | where to keep watched videos |
+| `video_cache_mb` | `4096` | how many to keep, `0` for none |
 | `videos_per_channel` | `15` | how many videos of each channel the feed shows, up to 15 |
 | `feed_sort` | `newest` | initial order of the feed: `newest`, `views` or `channel` |
 | `hide_watched` | `false` | leave videos you watched to the end out of the feed, switch with `H` |

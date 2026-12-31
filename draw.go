@@ -211,6 +211,9 @@ func (a *app) drawList(lay layout) {
 				x = a.print(x, y+1, lay.listWidth-x, "✓ ", styleAccent)
 			}
 		}
+		if a.videos.find(v.ID, false) != "" {
+			x = a.print(x, y+1, lay.listWidth-x, "↓ ", styleAccent)
+		}
 		a.print(x, y+1, lay.listWidth-x, joinNonEmpty(" · ", v.Channel, v.Duration, v.Views, v.age()), styleDim)
 	}
 }

@@ -20,6 +20,7 @@ type app struct {
 	library *library
 	youtube *youtube
 	images  *imageCache
+	videos  *videoCache
 
 	screen  tcell.Screen
 	ctx     context.Context // done when the app exits
@@ -73,6 +74,7 @@ func newApp(cfg config, lib *library) *app {
 		history:       &list{name: "History", empty: "Videos you play show up here"},
 	}
 	a.images = newImageCache(newThumbnails(cfg.ThumbDir).sixel, a.post)
+	a.videos = newVideoCache(cfg)
 	a.tab = a.search
 	a.refreshLibrary()
 	cached := loadFeedCache(cfg.DataPath)
@@ -94,6 +96,8 @@ func (a *app) run(ctx context.Context, query string) error {
 		go newThumbnails(a.cfg.ThumbDir).prune(maxThumbCache)
 	}
 
+	go a.videos.prune()
+
 	screen, err := tcell.NewScreen()
 	if err != nil {
 		return err
@@ -110,6 +114,7 @@ func (a *app) run(ctx context.Context, query string) error {
 	defer func() {
 		for _, p := range a.playing {
 			a.savePosition(p)
+			p.detach()
 		}
 		a.stopAudio()
 	}()

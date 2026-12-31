@@ -12,27 +12,33 @@ func TestWatch(t *testing.T) {
 	go io.Copy(io.Discard, mpv) // the commands
 	go func() {
 		io.WriteString(mpv, `{"request_id":0,"error":"success"}
+{"request_id":1,"error":"success","data":"one"}
 {"request_id":2,"error":"property unavailable"}
 {"request_id":2,"error":"success","data":100.5}
 {"event":"log-message","prefix":"cplayer","level":"error","text":"Oh no\n"}
-{"request_id":1,"error":"property unavailable"}
-{"request_id":1,"error":"success","data":42.7}
-{"request_id":1,"error":"success","data":42.9}
+{"request_id":3,"error":"property unavailable"}
+{"request_id":3,"error":"success","data":42.7}
+{"request_id":3,"error":"success","data":42.9}
 {"event":"property-change","id":1,"name":"pause","data":true}
 {"event":"property-change","id":2,"name":"playlist-pos","data":-1}
 {"event":"property-change","id":2,"name":"playlist-pos","data":0}
 {"event":"property-change","id":2,"name":"playlist-pos","data":1}
+{"request_id":3,"error":"success","data":43.7}
+{"request_id":1,"error":"success","data":"two"}
+{"request_id":3,"error":"success","data":3}
 `)
 		mpv.Close()
 	}()
 	var got []progress
 	var errors string
-	watch(ours, func(p progress) { got = append(got, p) }, func(s string) { errors += s })
+	rec := &recorder{cache: &videoCache{}, conn: ours, videos: []video{testVideo(1), testVideo(2)}}
+	watch(ours, []string{"one", "two"}, rec, func(p progress) { got = append(got, p) }, func(s string) { errors += s })
 	want := []progress{
 		{duration: 100},
 		{duration: 100, started: true, position: 42},
 		{duration: 100, started: true, position: 42, paused: true},
-		{index: 1, paused: true},
+		{index: 1, paused: true}, // not at 43 yet, that is still the first one
+		{index: 1, paused: true, started: true, position: 3},
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("got %+v, want %+v", got, want)
@@ -55,18 +61,25 @@ func TestResumePosition(t *testing.T) {
 func TestMPVArgs(t *testing.T) {
 	a, b := testVideo(1), testVideo(2)
 	b.Position = 90
+	const any = "bestvideo[height<=?720]+bestaudio/best[height<=?720]/best"
+	urls := []string{a.url(), b.url()}
 	tests := []struct {
-		cfg  config
-		want []string
+		cfg       config
+		sources   []string
+		audioOnly bool
+		want      []string
 	}{
-		{config{}, []string{a.url(), b.url()}},
-		{config{Resume: true}, []string{a.url(), "--{", "--start=90", b.url(), "--}"}},
-		{config{CookiesFile: "/c"}, []string{"--ytdl-raw-options-append=cookies=/c", a.url(), b.url()}},
-		{config{CookiesFromBrowser: "firefox"}, []string{"--ytdl-raw-options-append=cookies-from-browser=firefox", a.url(), b.url()}},
-		{config{MaxHeight: 720}, []string{"--ytdl-format=bestvideo[height<=?720]+bestaudio/best[height<=?720]/best", a.url(), b.url()}},
+		{config{}, urls, false, urls},
+		{config{Resume: true}, urls, false, []string{a.url(), "--{", "--start=90", b.url(), "--}"}},
+		{config{CookiesFile: "/c"}, urls, false, append([]string{"--ytdl-raw-options-append=cookies=/c"}, urls...)},
+		{config{CookiesFromBrowser: "firefox"}, urls, false, append([]string{"--ytdl-raw-options-append=cookies-from-browser=firefox"}, urls...)},
+		{config{MaxHeight: 720}, urls, false, append([]string{"--ytdl-format=" + any}, urls...)},
+		{config{MaxHeight: 720, VideoCacheMB: 1}, urls, false, append([]string{"--ytdl-format=bestvideo[vcodec^=vp][height<=?720]+bestaudio[acodec=opus]/" + any}, urls...)},
+		{config{VideoCacheMB: 1}, []string{"/v/1.mkv", b.url()}, true, []string{
+			"--ytdl-format=bestaudio[acodec=opus]/bestaudio/best", "--{", "--force-media-title=" + a.Title, "/v/1.mkv", "--}", b.url()}},
 	}
 	for _, tt := range tests {
-		if got := mpvArgs(tt.cfg, []video{a, b}); !slices.Equal(got, tt.want) {
+		if got := mpvArgs(tt.cfg, []video{a, b}, tt.sources, tt.audioOnly); !slices.Equal(got, tt.want) {
 			t.Errorf("%+v: got %q, want %q", tt.cfg, got, tt.want)
 		}
 	}
