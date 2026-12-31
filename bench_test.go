@@ -1,7 +1,12 @@
 package main
 
 import (
+	"bytes"
 	"fmt"
+	"image"
+	"image/color"
+	"image/jpeg"
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -83,5 +88,35 @@ func BenchmarkSaveLibrary(b *testing.B) {
 		if err := u.library.update(func() {}); err != nil {
 			b.Fatal(err)
 		}
+	}
+}
+
+func BenchmarkSixel(b *testing.B) {
+	thumbs := newThumbnails(config{ThumbDir: b.TempDir(), Thumbnails: "saved"})
+	src := image.NewRGBA(image.Rect(0, 0, 720, 404))
+	for i := range 720 * 404 {
+		x, y := i%720, i/720
+		src.Set(x, y, color.RGBA{uint8(x*y/97 + x), uint8(x ^ y), uint8(y*3 - x/2), 255})
+	}
+	var buf bytes.Buffer
+	if err := jpeg.Encode(&buf, src, nil); err != nil {
+		b.Fatal(err)
+	}
+	v := testVideo(1)
+	if err := writeFile(filepath.Join(thumbs.dir, v.ID), buf.Bytes()); err != nil {
+		b.Fatal(err)
+	}
+	for _, height := range []int{180, 360, 540} {
+		b.Run(fmt.Sprint(height), func(b *testing.B) {
+			size := 0
+			for b.Loop() {
+				data, err := thumbs.sixel(b.Context(), v, height*16/9, height)
+				if err != nil {
+					b.Fatal(err)
+				}
+				size = len(data)
+			}
+			b.ReportMetric(float64(size)/1024, "KB/image")
+		})
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"image/color"
 	_ "image/jpeg"
 	"io"
 	"io/fs"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"github.com/mattn/go-sixel"
+	"github.com/soniakeys/quant/median"
 	"golang.org/x/image/draw"
 	_ "golang.org/x/image/webp"
 )
@@ -61,18 +63,31 @@ func (t *thumbnails) sixel(ctx context.Context, v video, width, height int) ([]b
 	}
 
 	dst := image.NewRGBA(image.Rect(0, 0, width, height))
-	draw.CatmullRom.Scale(dst, dst.Bounds(), src, crop(src.Bounds(), width, height), draw.Src, nil)
+	draw.BiLinear.Scale(dst, dst.Bounds(), src, crop(src.Bounds(), width, height), draw.Src, nil)
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
 
 	var buf bytes.Buffer
 	enc := sixel.NewEncoder(&buf)
-	enc.Dither = true
+	// Without dithering, which would double what the terminal has to read.
+	enc.Palette = palette(dst)
 	if err := enc.Encode(dst); err != nil {
 		return nil, fmt.Errorf("encode thumbnail: %w", err)
 	}
 	return buf.Bytes(), nil
+}
+
+// palette returns the colors to show img with. It picks them from a small copy,
+// as looking at every pixel takes longer than all other steps together.
+func palette(img image.Image) color.Palette {
+	const (
+		width, height = 120, 68
+		colors        = 255 // the most the encoder takes
+	)
+	small := image.NewRGBA(image.Rect(0, 0, width, height))
+	draw.NearestNeighbor.Scale(small, small.Bounds(), img, img.Bounds(), draw.Src, nil)
+	return median.Quantizer(0).Quantize(make(color.Palette, 0, colors), small)
 }
 
 // crop returns the largest centered part of r with the proportions of width by
