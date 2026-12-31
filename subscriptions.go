@@ -30,7 +30,6 @@ func (a *app) toggleSubscription(ch channel) {
 // chosen order. The selection stays on its video, unless it is at the top.
 func (a *app) showFeed(videos []video) {
 	l := a.subscriptions
-	current, _ := l.current()
 	sortVideos(videos, a.feedOrder())
 	a.feed = videos
 
@@ -71,10 +70,7 @@ func (a *app) showFeed(videos []video) {
 			visible = append(visible, v)
 		}
 	}
-	l.setVideos(visible)
-	if l.selected > 0 {
-		l.moveTo(slices.IndexFunc(l.visible, func(v video) bool { return v.ID == current.ID }))
-	}
+	l.refreshVideos(visible)
 }
 
 func (a *app) toggleHideWatched() {

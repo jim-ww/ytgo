@@ -36,3 +36,34 @@ func TestListScroll(t *testing.T) {
 		}
 	}
 }
+
+func TestListSelectionAfterRemoval(t *testing.T) {
+	for _, tt := range []struct {
+		selected   int
+		left, want string
+	}{
+		{2, "abcde", "c"},
+		{2, "bcd", "c"},
+		{2, "abde", "d"},
+		{2, "bde", "d"}, // also some before it
+		{2, "ae", "e"},
+		{4, "abd", "d"},
+		{3, "a", "a"},
+		{0, "bc", "b"},
+		{3, "", ""},
+	} {
+		videos := func(ids string) (videos []video) {
+			for _, id := range ids {
+				videos = append(videos, video{ID: string(id)})
+			}
+			return videos
+		}
+		l := &list{}
+		l.setVideos(videos("abcde"))
+		l.moveTo(tt.selected)
+		l.refreshVideos(videos(tt.left))
+		if v, _ := l.current(); v.ID != tt.want {
+			t.Errorf("selected %d, left %q: current = %q, want %q", tt.selected, tt.left, v.ID, tt.want)
+		}
+	}
+}

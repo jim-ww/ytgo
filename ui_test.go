@@ -836,6 +836,26 @@ func TestUISubscriptions(t *testing.T) {
 	u.expect("Unsubscribed from", "1/2")
 }
 
+func TestUIUnsubscribeKeepsPlace(t *testing.T) {
+	u := newUI(t, 160, 24)
+	for _, id := range []string{"A", "B", "C"} {
+		ch := channel{ID: id, Name: id}
+		if err := u.library.setSubscribed(ch, true); err != nil {
+			t.Fatal(err)
+		}
+		u.feedChecks[id] = feedCheck{At: time.Now()}
+	}
+	var videos []video
+	for i, id := range []string{"A", "B", "A", "B", "C", "A"} {
+		v := testVideo(i)
+		v.ChannelID, v.Channel, v.PublishedAt = id, id, time.Now().Add(-time.Duration(i)*time.Minute)
+		videos = append(videos, v)
+	}
+	u.showFeed(videos)
+	u.press("2", "j", "j", "j", "s")
+	u.expect("Unsubscribed from B", "▌ Video number 4", "3/4")
+}
+
 func TestUIFeedCache(t *testing.T) {
 	u := newUI(t, 160, 24)
 	u.press("/", "x", "enter", "s", "2")

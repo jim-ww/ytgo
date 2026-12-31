@@ -548,17 +548,8 @@ func (a *app) goBack() {
 // refreshLibrary shows changes of the library. The selection stays on its
 // video, unless it is at the top.
 func (a *app) refreshLibrary() {
-	selected := make(map[*list]video)
-	for _, l := range []*list{a.playlist, a.history} {
-		if v, ok := l.current(); ok && l.selected > 0 {
-			selected[l] = v
-		}
-	}
 	a.showPlaylists()
-	a.history.setVideos(inOrder(a.library.History, a.library.HistoryOrder))
-	for l, v := range selected {
-		l.selectID(v.ID)
-	}
+	a.history.refreshVideos(inOrder(a.library.History, a.library.HistoryOrder))
 }
 
 func (a *app) submitSearch() {

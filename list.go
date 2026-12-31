@@ -60,12 +60,37 @@ func (l *list) setVideos(videos []video) {
 	l.applyFilter()
 }
 
-// replaceVideos is setVideos with the selection staying on its video, if that is
-// still there.
+// replaceVideos is setVideos with the selection staying on its video. If that is
+// gone, it goes to the closest one after it that is still there, or else before.
 func (l *list) replaceVideos(videos []video) {
-	selected, _ := l.current()
+	old, selected := l.visible, l.selected
 	l.setVideos(videos)
-	l.selectID(selected.ID)
+	index := make(map[string]int, len(l.visible))
+	for i, v := range l.visible {
+		index[v.ID] = i
+	}
+	for _, v := range old[min(selected, len(old)):] {
+		if i, ok := index[v.ID]; ok {
+			l.moveTo(i)
+			return
+		}
+	}
+	for i := selected - 1; i >= 0; i-- {
+		if j, ok := index[old[i].ID]; ok {
+			l.moveTo(j)
+			return
+		}
+	}
+}
+
+// refreshVideos is replaceVideos, but the selection stays at the top if it is
+// there, to show what is new.
+func (l *list) refreshVideos(videos []video) {
+	if l.selected == 0 {
+		l.setVideos(videos)
+	} else {
+		l.replaceVideos(videos)
+	}
 }
 
 // selectID selects the video with the given ID, if it is shown.
