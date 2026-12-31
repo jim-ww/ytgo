@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/clipperhouse/displaywidth"
 	"github.com/gdamore/tcell/v3"
@@ -388,7 +389,19 @@ type preview struct {
 	supported bool
 	thumbnail thumbnail
 	drawn     bool
+
+	// Images are too large for the terminal to keep up with a held key, so
+	// they wait while the selection is moving.
+	moving bool
+	rest   <-chan time.Time // fires when the selection has come to rest, nil after that
 }
+
+// restDelay is how long the selection has to stay for it not to be moving. It
+// is longer than the time between the repeats of a held key.
+const restDelay = 150 * time.Millisecond
+
+// rested shows the image that was held back, if any, on the next draw.
+func (p *preview) rested() { p.moving, p.rest = false, nil }
 
 // setThumbnail replaces the current image. The place of t stays empty until
 // its image is loaded.
@@ -397,8 +410,9 @@ func (a *app) setThumbnail(t thumbnail) {
 	if t == p.thumbnail {
 		return
 	}
+	p.moving = p.rest != nil
 	old := p.thumbnail
-	covered := a.images.get(t.image) != nil && t.area == old.area &&
+	covered := !p.moving && a.images.get(t.image) != nil && t.area == old.area &&
 		t.image.width == old.image.width && t.image.height == old.image.height
 	if p.drawn && !covered {
 		// Unlocking marks the cells as changed, so tcell paints over the image.
@@ -406,12 +420,13 @@ func (a *app) setThumbnail(t thumbnail) {
 	}
 	p.thumbnail, p.drawn = t, false
 	a.images.retry(t.image)
+	p.rest = time.After(restDelay)
 }
 
 // loadImages loads the current image and the ones likely to be next.
 func (a *app) loadImages(rows int) {
 	size := a.preview.thumbnail.image
-	if size.height == 0 {
+	if size.height == 0 || a.preview.moving {
 		return
 	}
 	l := a.tab
@@ -429,7 +444,7 @@ func (a *app) loadImages(rows int) {
 func (a *app) drawThumbnail() {
 	p := &a.preview
 	data := a.images.get(p.thumbnail.image)
-	if data == nil || p.drawn {
+	if data == nil || p.drawn || p.moving {
 		return
 	}
 	tty, ok := a.screen.Tty()
@@ -439,6 +454,9 @@ func (a *app) drawThumbnail() {
 	// Save the cursor, move, draw, restore.
 	if _, err := io.WriteString(tty, fmt.Sprintf("\x1b7\x1b[%d;%dH%s\x1b8", p.thumbnail.area.y+1, p.thumbnail.area.x+1, data)); err == nil {
 		p.drawn = true
+		if p.rest != nil {
+			p.rest = time.After(restDelay) // writing may have taken a while
+		}
 	}
 }
 

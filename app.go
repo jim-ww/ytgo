@@ -138,6 +138,8 @@ func (a *app) run(ctx context.Context, query string) error {
 			}
 		case update := <-a.updates:
 			update()
+		case <-a.preview.rest:
+			a.preview.rested()
 		case <-ctx.Done():
 			return nil
 		}

@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,6 +15,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -776,6 +778,50 @@ func TestUIQuality(t *testing.T) {
 	}
 	u.press("x")
 	u.waitFor(func() bool { return len(u.playing) == 0 })
+}
+
+// Holding a key must not draw or load an image for every video on the way.
+func TestUIMovingPreview(t *testing.T) {
+	u := newUI(t, 100, 30)
+	var loads atomic.Int32
+	u.images = newImageCache(func(context.Context, video, int, int) ([]byte, error) {
+		loads.Add(1)
+		return []byte("image"), nil
+	}, u.post)
+	u.preview.supported = true
+	loaded := func() bool {
+		u.draw()
+		return len(u.images.loading) == 0 && u.preview.drawn
+	}
+
+	u.press("/", "golang", "enter")
+	u.waitFor(loaded)
+	u.preview.rested()
+
+	u.press("j")
+	u.draw()
+	if !u.preview.drawn {
+		t.Error("a single step does not show its image at once")
+	}
+	u.waitFor(loaded)
+	before := loads.Load()
+	for range 8 {
+		u.press("j")
+		u.draw()
+		if u.preview.drawn {
+			t.Fatal("drew an image while moving")
+		}
+	}
+	if n := loads.Load(); n != before {
+		t.Errorf("loaded %d images while moving", n-before)
+	}
+	select {
+	case <-u.preview.rest:
+	case <-time.After(10 * time.Second):
+		t.Fatal("never comes to rest")
+	}
+	u.preview.rested()
+	u.waitFor(loaded)
 }
 
 // The UI has to draw at any size, whatever is on it.
