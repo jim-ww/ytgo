@@ -71,7 +71,7 @@ Videos are not kept if you resume them or skip ahead of what has loaded, or if Y
 
 ### Requests to YouTube
 
-ytgo makes as few requests as it can. The feed of a channel is checked when you open the subscriptions, every 1 to 24 hours depending on how often the channel has new videos. `r` checks all of them, at most every 15 minutes. Searches and channel pages are remembered for 10 minutes.
+ytgo makes as few requests as it can. The feed of a channel is checked when you open the subscriptions, every 1 to 24 hours depending on how often the channel has new videos. `r` checks all of them, at most every 15 minutes. Searches and channel pages are remembered for 10 minutes. History and playlists are stored on your disk, so browsing them only loads thumbnails that are missing. `r` loads the title and thumbnail of the selected video again.
 
 If YouTube changes in a way ytgo does not understand, it lets yt-dlp search instead, so keep that up to date. `YTGO_LIVE=1 go test -run TestLive -v .` shows what currently works.
 
@@ -83,6 +83,8 @@ ytgo reads `~/.config/ytgo/config.json`, or the file given with `-config`. All o
 {
   "data_path": "~/.local/share/ytgo/data.json",
   "thumb_dir": "~/.cache/ytgo/thumbnails",
+  "thumb_cache_mb": 200,
+  "thumbnails": "all",
   "terminal_video": false,
   "search_history": true,
   "resume": true,
@@ -99,7 +101,9 @@ ytgo reads `~/.config/ytgo/config.json`, or the file given with `-config`. All o
 | Option | Default | Description |
 | --- | --- | --- |
 | `data_path` | `~/.local/share/ytgo/data.json` | subscriptions, playlists, history and searches |
-| `thumb_dir` | `~/.cache/ytgo/thumbnails` | downloaded thumbnails, up to 200 MB |
+| `thumb_dir` | `~/.cache/ytgo/thumbnails` | downloaded thumbnails |
+| `thumb_cache_mb` | `200` | how many to keep, besides those of your history and playlists, which always stay |
+| `thumbnails` | `all` | `all`, `saved` to only show those on the disk, or `none` |
 | `terminal_video` | `false` | play videos inside the terminal, like `-t` |
 | `search_history` | `true` | remember searches, to recall them with `↑` and complete them with `tab` |
 | `resume` | `true` | continue videos where they were stopped |

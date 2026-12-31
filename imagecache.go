@@ -92,6 +92,16 @@ func (c *imageCache) add(key imageKey, data []byte) {
 	}
 }
 
+// forget drops the images of a video, to load them again.
+func (c *imageCache) forget(id string) {
+	c.order = slices.DeleteFunc(c.order, func(key imageKey) bool {
+		if key.id == id {
+			delete(c.images, key)
+		}
+		return key.id == id
+	})
+}
+
 // retry forgets that key failed to load, if it did.
 func (c *imageCache) retry(key imageKey) {
 	if data, ok := c.images[key]; ok && data == nil {

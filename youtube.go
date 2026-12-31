@@ -153,6 +153,34 @@ func (p page) of(ch channel) page {
 	return p
 }
 
+// info returns the current title and channel name of a video.
+func (y *youtube) info(ctx context.Context, id string) (title, channel string, err error) {
+	query := url.Values{"format": {"json"}, "url": {video{ID: id}.url()}}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, y.baseURL+"/oembed?"+query.Encode(), nil)
+	if err != nil {
+		return "", "", err
+	}
+	resp, err := y.do(req)
+	switch {
+	case errors.Is(err, errNotFound):
+		return "", "", errors.New("this video is no longer on YouTube")
+	case errors.Is(err, errBlocked): // private, or not to be embedded
+		return "", "", errors.New("YouTube gives no details about this video")
+	}
+	if err != nil {
+		return "", "", err
+	}
+	defer resp.Body.Close()
+	var v struct {
+		Title  string `json:"title"`
+		Author string `json:"author_name"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&v); err != nil || v.Title == "" {
+		return "", "", errUnexpected
+	}
+	return v.Title, v.Author, nil
+}
+
 // call makes a request, unless the answer is still known.
 func (y *youtube) call(ctx context.Context, endpoint string, body map[string]any) (page, error) {
 	body["context"] = map[string]any{"client": map[string]string{

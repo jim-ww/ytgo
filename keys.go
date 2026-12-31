@@ -63,6 +63,7 @@ func (a *app) bindings() []binding {
 		{keys: []string{"r"}, help: "try again, after loading failed", hint: "try again", off: !a.tab.failed, run: func() { a.loadMore(a.tab) }},
 		{keys: []string{"o"}, help: "open another playlist, in the playlist tab", hint: "playlists", off: notPlaylist, run: a.pickPlaylist},
 		{keys: []string{"d", "delete"}, help: "remove from history or playlist", hint: "remove", off: notPlaylist && a.tab != a.history, run: withVideo(a.remove)},
+		{keys: []string{"r"}, help: "load title and thumbnail again, in history and playlists", hint: "reload", off: notPlaylist && a.tab != a.history, run: withVideo(a.refetch)},
 		{keys: []string{"R"}, help: "rename the open playlist", hint: "rename", off: notPlaylist, run: a.renamePlaylist},
 		{keys: []string{"D"}, help: "delete the open playlist", hint: "delete", off: notPlaylist, run: a.deletePlaylist},
 

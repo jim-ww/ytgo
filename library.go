@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"iter"
 	"os"
 	"path/filepath"
 	"slices"
@@ -108,6 +109,43 @@ func (l *library) restoreHistory(v video) error {
 		}
 		l.History = slices.Insert(l.History, i, v)
 	})
+}
+
+// setInfo updates the title and channel name of a video wherever it is listed.
+func (l *library) setInfo(id, title, channel string) error {
+	return l.update(func() {
+		for videos := range l.lists() {
+			for i := range videos {
+				if videos[i].ID == id {
+					videos[i].Title, videos[i].Channel = title, channel
+				}
+			}
+		}
+	})
+}
+
+// lists yields the history and all playlists.
+func (l *library) lists() iter.Seq[[]video] {
+	return func(yield func([]video) bool) {
+		if !yield(l.History) || !yield(l.WatchLater) {
+			return
+		}
+		for _, p := range l.Playlists {
+			if !yield(p.Videos) {
+				return
+			}
+		}
+	}
+}
+
+func (l *library) videoIDs() map[string]bool {
+	ids := make(map[string]bool)
+	for videos := range l.lists() {
+		for _, v := range videos {
+			ids[v.ID] = true
+		}
+	}
+	return ids
 }
 
 // setPosition remembers where to resume a video of the history.

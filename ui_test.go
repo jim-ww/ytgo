@@ -116,6 +116,14 @@ func testVideo(i int) video {
 // fakeYouTube answers searches with videos 1 to 20, then 21 to 25. The query
 // "broken" fails. Every channel has two videos in its feed.
 func fakeYouTube(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path == "/oembed" {
+		if strings.HasSuffix(r.URL.Query().Get("url"), failingVideo) {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		io.WriteString(w, `{"title":"New title","author_name":"New name"}`)
+		return
+	}
 	if strings.HasSuffix(r.URL.RawQuery, "broken") {
 		w.WriteHeader(http.StatusServiceUnavailable)
 		return
@@ -506,6 +514,18 @@ func TestUIVideoCache(t *testing.T) {
 	}
 	u.press("x")
 	u.waitFor(stopped)
+}
+
+func TestUIRefetch(t *testing.T) {
+	u := newUI(t, 100, 20)
+	u.cfg.Thumbnails = "none"
+	u.press("/", "x", "enter", "w", "j", "w", "3", "r")
+	done := func() bool { return !strings.HasPrefix(u.status, "Loading") }
+	u.waitFor(done)
+	u.expect("no longer on YouTube", "Video number 2")
+	u.press("j", "r")
+	u.waitFor(done)
+	u.expect("Updated New title", "New name")
 }
 
 func TestUIPlayAll(t *testing.T) {

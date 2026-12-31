@@ -20,6 +20,7 @@ type app struct {
 	library *library
 	youtube *youtube
 	images  *imageCache
+	thumbs  *thumbnails
 	videos  *videoCache
 
 	screen  tcell.Screen
@@ -73,7 +74,8 @@ func newApp(cfg config, lib *library) *app {
 		hideWatched:   cfg.HideWatched,
 		history:       &list{name: "History", empty: "Videos you play show up here"},
 	}
-	a.images = newImageCache(newThumbnails(cfg.ThumbDir).sixel, a.post)
+	a.thumbs = newThumbnails(cfg)
+	a.images = newImageCache(a.thumbs.sixel, a.post)
 	a.videos = newVideoCache(cfg)
 	a.tab = a.search
 	a.refreshLibrary()
@@ -90,10 +92,10 @@ func (a *app) run(ctx context.Context, query string) error {
 	a.ctx = ctx
 
 	// The terminal has to be queried before tcell starts reading from it.
-	a.preview.supported = sixel.IsSupported()
+	a.preview.supported = a.cfg.Thumbnails != "none" && sixel.IsSupported()
 	if a.preview.supported {
 		// Not being able to clean up is no reason to bother the user.
-		go newThumbnails(a.cfg.ThumbDir).prune(maxThumbCache)
+		go a.thumbs.prune(int64(a.cfg.ThumbCacheMB)<<20, a.library.videoIDs())
 	}
 
 	go a.videos.prune()
@@ -333,6 +335,28 @@ func (a *app) removed(status string, restore func() error) {
 	}
 }
 
+// refetch loads the title and thumbnail of v anew, and drops the saved copy of
+// the video.
+func (a *app) refetch(v video) {
+	a.status = "Loading " + v.Title + " again…"
+	go func() {
+		title, author, err := a.youtube.info(a.ctx, v.ID)
+		if err == nil && a.cfg.Thumbnails != "none" {
+			_, err = a.thumbs.fetch(a.ctx, v)
+		}
+		a.post(func() {
+			if !a.report(err) || !a.report(a.videos.remove(v.ID)) || !a.report(a.library.setInfo(v.ID, title, author)) {
+				return
+			}
+			a.images.forget(v.ID)
+			a.preview.thumbnail = thumbnail{}
+			a.refreshLibrary()
+			a.redraw()
+			a.status = "Updated " + title
+		})
+	}()
+}
+
 func (a *app) copyLink(v video) {
 	a.screen.SetClipboard([]byte(v.url()))
 	a.status = "Copied " + v.url()
@@ -547,7 +571,7 @@ func (a *app) loadMore(l *list) {
 				if len(l.all) == 0 {
 					l.empty = "This channel cannot be loaded right now, press r to try again"
 					if l == a.search {
-						l.empty = "Search does not work right now, press r to try again. Subscriptions, playlists and history still do."
+						l.empty = "Search does not work right now, press r to try again. The other tabs still do."
 					}
 				}
 				return

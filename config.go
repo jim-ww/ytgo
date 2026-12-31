@@ -15,6 +15,8 @@ import (
 type config struct {
 	DataPath      string `json:"data_path"`      // watch history and saved videos
 	ThumbDir      string `json:"thumb_dir"`      // thumbnail cache
+	ThumbCacheMB  int    `json:"thumb_cache_mb"` // its limit
+	Thumbnails    string `json:"thumbnails"`     // one of thumbModes
 	TerminalVideo bool   `json:"terminal_video"` // play video inside the terminal
 	SearchHistory bool   `json:"search_history"` // remember searches
 	Resume        bool   `json:"resume"`         // continue videos where they were stopped
@@ -66,6 +68,8 @@ func loadConfig(path string) (config, error) {
 		ThumbDir:         defaultCacheDir("thumbnails"),
 		VideoDir:         defaultCacheDir("videos"),
 		VideoCacheMB:     4096,
+		ThumbCacheMB:     200,
+		Thumbnails:       thumbModes[0],
 		SearchHistory:    true,
 		Resume:           true,
 		VideosPerChannel: maxFeedVideos,
@@ -93,8 +97,11 @@ func loadConfig(path string) (config, error) {
 	if cfg.VideosPerChannel < 1 || cfg.VideosPerChannel > maxFeedVideos {
 		return cfg, fmt.Errorf("%s: videos_per_channel must be between 1 and %d", path, maxFeedVideos)
 	}
-	if cfg.MaxHeight < 0 || cfg.VideoCacheMB < 0 {
-		return cfg, fmt.Errorf("%s: max_height and video_cache_mb must not be negative", path)
+	if cfg.MaxHeight < 0 || cfg.VideoCacheMB < 0 || cfg.ThumbCacheMB < 0 {
+		return cfg, fmt.Errorf("%s: max_height, video_cache_mb and thumb_cache_mb must not be negative", path)
+	}
+	if !slices.Contains(thumbModes, cfg.Thumbnails) {
+		return cfg, fmt.Errorf("%s: thumbnails must be one of %s", path, strings.Join(thumbModes, ", "))
 	}
 	if !slices.Contains(feedOrders, cfg.FeedSort) {
 		return cfg, fmt.Errorf("%s: feed_sort must be one of %s", path, strings.Join(feedOrders, ", "))

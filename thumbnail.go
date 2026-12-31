@@ -19,25 +19,29 @@ import (
 	_ "golang.org/x/image/webp"
 )
 
-const (
-	maxThumbSize  = 4 << 20
-	maxThumbCache = 200 << 20
-)
+const maxThumbSize = 4 << 20
+
+// thumbModes are which thumbnails to show: any, only those on the disk, or none.
+var thumbModes = []string{"all", "saved", "none"}
+
+var errNotSaved = errors.New("thumbnail is not saved")
 
 // thumbnails downloads video thumbnails, keeping them in dir.
 type thumbnails struct {
-	dir    string
-	client *http.Client
+	dir       string
+	savedOnly bool
+	client    *http.Client
 }
 
-func newThumbnails(dir string) *thumbnails {
-	return &thumbnails{dir: dir, client: &http.Client{Timeout: 10 * time.Second}}
+func newThumbnails(cfg config) *thumbnails {
+	return &thumbnails{dir: cfg.ThumbDir, savedOnly: cfg.Thumbnails != "all", client: &http.Client{Timeout: 10 * time.Second}}
 }
 
-// prune deletes the oldest thumbnails until the rest takes at most limit bytes.
-func (t *thumbnails) prune(limit int64) error {
+// prune deletes the oldest thumbnails until the rest takes at most limit bytes,
+// except for the ones to keep.
+func (t *thumbnails) prune(limit int64, keep map[string]bool) error {
 	return pruneDir(t.dir, limit, func(info fs.FileInfo) (ours, expired bool) {
-		return videoID.MatchString(info.Name()), false
+		return videoID.MatchString(info.Name()) && !keep[info.Name()], false
 	})
 }
 
@@ -85,10 +89,17 @@ func crop(r image.Rectangle, width, height int) image.Rectangle {
 }
 
 func (t *thumbnails) load(ctx context.Context, v video) ([]byte, error) {
-	path := filepath.Join(t.dir, v.ID)
-	if data, err := os.ReadFile(path); err == nil {
+	if data, err := os.ReadFile(filepath.Join(t.dir, v.ID)); err == nil {
 		return data, nil
 	}
+	if t.savedOnly {
+		return nil, errNotSaved
+	}
+	return t.fetch(ctx, v)
+}
+
+// fetch downloads the thumbnail of v, replacing the one on the disk.
+func (t *thumbnails) fetch(ctx context.Context, v video) ([]byte, error) {
 
 	// Not every video comes with a URL. Of the well-known ones, the large size
 	// may be missing, but the small one always exists.
@@ -107,7 +118,7 @@ func (t *thumbnails) load(ctx context.Context, v video) ([]byte, error) {
 		return nil, err
 	}
 	// A failed cache write only costs a repeated download.
-	_ = writeFile(path, data)
+	_ = writeFile(filepath.Join(t.dir, v.ID), data)
 	return data, nil
 }
 

@@ -50,6 +50,11 @@ func TestLoadConfig(t *testing.T) {
 		t.Error("no error for a negative height")
 	}
 
+	write(`{"thumbnails": "some"}`)
+	if _, err := loadConfig(path); err == nil {
+		t.Error("no error for unknown thumbnails")
+	}
+
 	write(`{"typo": 1}`)
 	if _, err := loadConfig(path); err == nil {
 		t.Error("no error for an unknown key")
